@@ -1,0 +1,95 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "DomoLink Shield — Watchdog Externe",
+        "description": "Configurez l'URL externe de Home Assistant et les proxys de confiance.",
+        "data": {
+          "external_url": "URL externe HTTPS (ex: https://enghien.ddns.net:6969)",
+          "probe_interval": "Intervalle de sonde (secondes)",
+          "trusted_proxy_ips": "IPs proxy de confiance (séparées par des virgules)"
+        }
+      },
+      "perimeter": {
+        "title": "Périmètre & Box (Optionnel)",
+        "description": "Connectez votre VM CrowdSec LAPI et/ou DomoLink-Box.",
+        "data": {
+          "crowdsec_url": "URL CrowdSec LAPI (ex: http://192.168.1.50:8080)",
+          "crowdsec_bouncer_key": "Clé API Bouncer CrowdSec",
+          "crowdsec_machine_id": "Identifiant Machine CrowdSec (ban auto)",
+          "crowdsec_machine_password": "Mot de passe Machine CrowdSec",
+          "box_entry_id": "Entry ID DomoLink-Box (vide = auto)"
+        }
+      },
+      "policy": {
+        "title": "Politique de défense & Anti-auto-blocage",
+        "description": "Définissez les seuils de détection et confirmez votre accès de secours.",
+        "data": {
+          "has_vpn_fallback": "Accès VPN WireGuard configuré en secours",
+          "allow_lockout_risk": "J'accepte le risque de coupure d'accès externe sans VPN",
+          "auto_response": "Activer la réponse automatique",
+          "ban_on_perimeter": "Bannir les IPs sur CrowdSec",
+          "lockdown_on_distributed": "Verrouiller NAT en cas d'attaque distribuée",
+          "lockdown_duration_min": "Durée verrouillage auto (minutes, 0 = manuel)",
+          "per_ip_threshold": "Seuil échecs par IP",
+          "distinct_ip_threshold": "Seuil IPs distinctes (attaque distribuée)"
+        }
+      }
+    },
+    "error": {
+      "lockout_escape_required": "Activez un accès VPN WireGuard de secours ou confirmez explicitement avant d'autoriser le verrouillage NAT automatique."
+    },
+    "abort": {
+      "single_instance_allowed": "Une seule instance de DomoLink Shield est autorisée."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options DomoLink Shield",
+        "data": {
+          "external_url": "URL externe HTTPS",
+          "probe_interval": "Intervalle de sonde (secondes)",
+          "auto_response": "Réponse automatique",
+          "lockdown_duration_min": "Durée verrouillage auto (minutes)",
+          "per_ip_threshold": "Seuil échecs par IP",
+          "distinct_ip_threshold": "Seuil IPs distinctes"
+        }
+      }
+    }
+  },
+  "issues": {
+    "ip_ban_disabled": {
+      "title": "Bannissement IP natif désactivé",
+      "description": "Activez ip_ban_enabled et login_attempts_threshold dans configuration.yaml (section http:). Détail : {detail}"
+    },
+    "open_trusted_proxies": {
+      "title": "Proxys de confiance trop permissifs",
+      "description": "Restreignez trusted_proxies à l'IP exacte de votre reverse proxy. Détail : {detail}"
+    },
+    "external_http_unencrypted": {
+      "title": "URL externe non chiffrée (HTTP)",
+      "description": "Passez l'URL externe en HTTPS pour protéger vos identifiants. Détail : {detail}"
+    },
+    "admin_no_mfa": {
+      "title": "Compte administrateur sans 2FA/MFA",
+      "description": "Activez l'authentification à deux facteurs sur tous les comptes administrateurs. Détail : {detail}"
+    },
+    "stale_long_lived_tokens": {
+      "title": "Jetons longue durée anciens détectés",
+      "description": "Vérifiez et révoquez les jetons d'accès longue durée inutilisés. Détail : {detail}"
+    },
+    "direct_ha_port_exposed": {
+      "title": "Port Home Assistant exposé directement",
+      "description": "Placez un reverse proxy + CrowdSec ou WireGuard devant Home Assistant. Détail : {detail}"
+    },
+    "box_remote_access_open": {
+      "title": "Accès distant de la Box ouvert",
+      "description": "Fermez l'accès distant Freebox OS si vous utilisez un VPN. Détail : {detail}"
+    },
+    "no_perimeter_barricade": {
+      "title": "Aucune barricade périmétrique détectée",
+      "description": "Configurez WireGuard sur votre Freebox Ultra ou une VM Caddy + CrowdSec. Détail : {detail}"
+    }
+  }
+}

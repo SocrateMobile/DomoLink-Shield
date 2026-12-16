@@ -1,0 +1,201 @@
+"""Unit tests for DomoLink Shield core, CrowdSec client, BoxBridge, and config flow."""
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+import sys
+import types
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from custom_components.domolink_shield import _register_websocket_commands
+from custom_components.domolink_shield.audit import async_run_ha_audit, compute_score
+from custom_components.domolink_shield.box_bridge import BoxBridge
+from custom_components.domolink_shield.config_flow import (
+    DomoLinkShieldConfigFlow,
+    DomoLinkShieldOptionsFlowHandler,
+)
+from custom_components.domolink_shield.const import (
+    CONF_ALLOW_LOCKOUT_RISK,
+    CONF_HAS_VPN_FALLBACK,
+    CONF_LOCKDOWN_ON_DISTRIBUTED,
+    DOMAIN,
+)
+from custom_components.domolink_shield.crowdsec import CrowdSecClient, CrowdSecError
+from custom_components.domolink_shield.detector import (
+    LoginFailureDetector,
+    extract_ip_from_message,
+    is_ignored_ip,
+)
+from custom_components.domolink_shield.policy import (
+    ShieldContext,
+    ShieldPolicy,
+    decide,
+)
+from custom_components.domolink_shield.watchdog import _classify_failure
+
+
+def test_audit_detects_weaknesses_and_bounds_score() -> None:
+    hass = MagicMock()
+    hass.http = types.SimpleNamespace(
+        ip_ban_enabled=False,
+        login_attempts_threshold=None,
+        use_x_forwarded_for=True,
+        trusted_proxies=["0.0.0.0/0"],
+    )
+    hass.config = types.SimpleNamespace(external_url="http://enghien.ddns.net:6969")
+    hass.auth.async_get_users = AsyncMock(
+        return_value=[types.SimpleNamespace(id="u1", name="Admin", is_active=True, system_generated=False, is_admin=True, mfa_modules=[], refresh_tokens={})]
+    )
+    findings = asyncio.run(
+        async_run_ha_audit(
+            hass,
+            external_url="http://enghien.ddns.net:6969",
+            has_crowdsec=False,
+            has_vpn_fallback=False,
+            box_context={"exposed_ports": [6969], "remote_access_enabled": True},
+        )
+    )
+    keys = {f.key for f in findings}
+    assert "ip_ban_disabled" in keys
+    assert "open_trusted_proxies" in keys
+    assert "external_http_unencrypted" in keys
+    assert "direct_ha_port_exposed" in keys
+    assert "box_remote_access_open" in keys
+    assert "no_perimeter_barricade" in keys
+    assert 0 <= compute_score(findings) <= 100
+
+
+def test_detector_ip_extraction_sliding_window_and_distributed() -> None:
+    assert extract_ip_from_message("Login attempt failed from 93.184.216.34") == "93.184.216.34"
+    assert extract_ip_from_message("No IP here") is None
+    assert is_ignored_ip("192.168.1.50") is True
+    assert is_ignored_ip("127.0.0.1") is True
+    assert is_ignored_ip("93.184.216.34", trusted_proxies={"93.184.216.34"}) is True
+    assert is_ignored_ip("93.184.216.34") is False
+
+    det = LoginFailureDetector(window_s=60, per_ip_threshold=2, distinct_ip_threshold=2)
+    assert det.record_failure("192.168.1.10", 100.0).level == "none"
+    assert det.record_failure("93.184.216.34", 100.0).level == "none"
+    assert det.record_failure("93.184.216.34", 101.0).level == "ip_abuse"
+    assert det.record_failure("151.101.1.69", 102.0).level == "none"  # 1st fail for IP2
+    # 2nd fail for IP2 triggers distributed_attack
+    assert det.record_failure("151.101.1.69", 103.0).level == "distributed_attack"
+    # After window expiry, counts reset
+    assert det.record_failure("8.8.4.4", 200.0).level == "none"
+
+
+def test_policy_anti_lockout_and_cooldown() -> None:
+    det = LoginFailureDetector(window_s=60, per_ip_threshold=1, distinct_ip_threshold=1)
+    verdict = det.record_failure("93.184.216.35", 100.0)
+    assert verdict.level == "distributed_attack"
+
+    ctx = ShieldContext(
+        now=100.0,
+        already_locked=False,
+        last_lockdown_at=None,
+        crowdsec_available=True,
+        box_bridge_available=True,
+    )
+    # Without VPN or explicit lockout confirmation, lockdown is blocked
+    no_escape = ShieldPolicy(
+        auto_response=True,
+        ban_on_perimeter=True,
+        lockdown_on_distributed_attack=True,
+        lockdown_duration_min=30,
+        fail_closed_if_perimeter_down=False,
+        has_lockout_escape=False,
+    )
+    kinds = [a.kind for a in decide(verdict, ctx, no_escape)]
+    assert "ban_ip" in kinds and "lockdown" not in kinds
+
+    # With VPN fallback, lockdown is emitted
+    with_escape = ShieldPolicy(
+        auto_response=True,
+        ban_on_perimeter=True,
+        lockdown_on_distributed_attack=True,
+        lockdown_duration_min=30,
+        fail_closed_if_perimeter_down=False,
+        has_lockout_escape=True,
+    )
+    kinds_ok = [a.kind for a in decide(verdict, ctx, with_escape)]
+    assert kinds_ok == ["notify", "ban_ip", "lockdown"]
+
+    # Already locked -> no duplicate lockdown
+    ctx_locked = ShieldContext(
+        now=105.0,
+        already_locked=True,
+        last_lockdown_at=100.0,
+        crowdsec_available=True,
+        box_bridge_available=True,
+    )
+    assert "lockdown" not in [a.kind for a in decide(verdict, ctx_locked, with_escape)]
+
+
+def test_watchdog_classify_failure() -> None:
+    assert _classify_failure("timeout", {"shield_locked": True, "wan_connected": True}) == "nat_locked_by_shield"
+    assert _classify_failure("timeout", {"shield_locked": False, "wan_connected": False}) == "wan_down"
+    assert _classify_failure("timeout", None) == "timeout"
+
+
+def test_crowdsec_client_permissions() -> None:
+    session = MagicMock()
+    ro = CrowdSecClient(session, "http://192.168.1.50:8080", bouncer_key="bk")
+    assert ro.configured is True
+    assert ro.can_write_bans is False
+    with pytest.raises(CrowdSecError):
+        asyncio.run(ro.async_ban_ip("203.0.113.1"))
+
+
+def test_box_bridge_service_calls_and_events() -> None:
+    callbacks: list[Any] = []
+    hass = MagicMock()
+    hass.services.has_service = lambda dom, srv: dom == "domolink_box" and srv == "shield_lockdown"
+    hass.services.async_call = AsyncMock()
+    hass.bus.async_listen = lambda ev, cb: callbacks.append(cb) or (lambda: None)
+    hass.data = {}
+
+    bridge = BoxBridge(hass)
+    assert bridge.available is True
+    asyncio.run(bridge.async_lockdown(reason="attack", duration_min=45))
+    hass.services.async_call.assert_awaited_once_with(
+        "domolink_box",
+        "shield_lockdown",
+        {"reason": "attack", "rule_filter": "tagged", "duration_minutes": 45},
+        blocking=True,
+    )
+
+    received: list[dict[str, Any]] = []
+    bridge.async_subscribe(lambda p: received.append(p))
+    callbacks[0](types.SimpleNamespace(data={"locked": True}))
+    assert received == [{"locked": True}]
+
+
+def test_config_flow_options_and_ws_admin() -> None:
+    assert "__init__" not in DomoLinkShieldOptionsFlowHandler.__dict__
+    flow = DomoLinkShieldConfigFlow()
+    flow.hass = MagicMock()
+    res = asyncio.run(
+        flow.async_step_policy(
+            {
+                CONF_HAS_VPN_FALLBACK: False,
+                CONF_ALLOW_LOCKOUT_RISK: False,
+                CONF_LOCKDOWN_ON_DISTRIBUTED: True,
+            }
+        )
+    )
+    assert res["type"] == "form" and res["errors"]["base"] == "lockout_escape_required"
+
+    ws_mod = sys.modules["homeassistant.components.websocket_api"]
+    ws_mod._commands.clear()
+    hass = MagicMock()
+    hass.data = {DOMAIN: {}}
+    _register_websocket_commands(hass)
+    assert len(ws_mod._commands) == 5
+    assert all(getattr(c, "_require_admin", False) is True for c in ws_mod._commands)
+
+    comp = Path(__file__).resolve().parent.parent / "custom_components" / "domolink_shield"
+    for jf in ("manifest.json", "strings.json", "translations/en.json", "translations/fr.json"):
+        json.loads((comp / jf).read_text(encoding="utf-8"))

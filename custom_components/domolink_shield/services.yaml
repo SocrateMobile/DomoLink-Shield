@@ -1,0 +1,49 @@
+run_audit:
+  name: Lancer l'audit sécurité
+  description: Exécute immédiatement l'audit de posture et la sonde HTTPS externe.
+
+lockdown_now:
+  name: Activer le Mode Forteresse
+  description: Verrouille les redirections NAT taguées sur DomoLink-Box.
+  fields:
+    reason:
+      name: Raison
+      default: "manual"
+      selector:
+        text:
+    duration_minutes:
+      name: Durée (minutes)
+      selector:
+        number:
+          min: 1
+          max: 1440
+
+release_now:
+  name: Libérer le Mode Forteresse
+  description: Réactive les redirections NAT verrouillées par le bouclier.
+  fields:
+    reason:
+      name: Raison
+      default: "manual"
+      selector:
+        text:
+
+ban_ip:
+  name: Bannir une IP sur CrowdSec
+  description: Pousse un bannissement d'IP vers le périmètre CrowdSec LAPI.
+  fields:
+    ip:
+      name: Adresse IP
+      required: true
+      selector:
+        text:
+    duration:
+      name: Durée
+      default: "4h"
+      selector:
+        text:
+    reason:
+      name: Motif
+      default: "manual"
+      selector:
+        text:

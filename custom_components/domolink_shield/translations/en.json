@@ -1,0 +1,95 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "DomoLink Shield — External Watchdog",
+        "description": "Configure the external Home Assistant URL and trusted proxy IPs.",
+        "data": {
+          "external_url": "External HTTPS URL (e.g. https://example.ddns.net:6969)",
+          "probe_interval": "Probe interval (seconds)",
+          "trusted_proxy_ips": "Trusted proxy IPs (comma-separated)"
+        }
+      },
+      "perimeter": {
+        "title": "Perimeter & Router (Optional)",
+        "description": "Connect your CrowdSec LAPI VM and/or DomoLink-Box.",
+        "data": {
+          "crowdsec_url": "CrowdSec LAPI URL (e.g. http://192.168.1.50:8080)",
+          "crowdsec_bouncer_key": "CrowdSec Bouncer API Key",
+          "crowdsec_machine_id": "CrowdSec Machine ID (auto-ban)",
+          "crowdsec_machine_password": "CrowdSec Machine Password",
+          "box_entry_id": "DomoLink-Box Entry ID (empty = auto)"
+        }
+      },
+      "policy": {
+        "title": "Defense Policy & Anti-lockout",
+        "description": "Configure detection thresholds and confirm fallback access.",
+        "data": {
+          "has_vpn_fallback": "WireGuard VPN fallback access is configured",
+          "allow_lockout_risk": "I accept the risk of losing external access without VPN",
+          "auto_response": "Enable automated defense",
+          "ban_on_perimeter": "Push IP bans to CrowdSec",
+          "lockdown_on_distributed": "Lock NAT rules on distributed attack",
+          "lockdown_duration_min": "Auto-lockdown duration (minutes, 0 = manual)",
+          "per_ip_threshold": "Failures per IP threshold",
+          "distinct_ip_threshold": "Distinct IPs threshold (distributed attack)"
+        }
+      }
+    },
+    "error": {
+      "lockout_escape_required": "Enable WireGuard VPN fallback or explicitly confirm before enabling automatic NAT lockdown."
+    },
+    "abort": {
+      "single_instance_allowed": "Only one instance of DomoLink Shield is allowed."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "DomoLink Shield Options",
+        "data": {
+          "external_url": "External HTTPS URL",
+          "probe_interval": "Probe interval (seconds)",
+          "auto_response": "Automated defense",
+          "lockdown_duration_min": "Auto-lockdown duration (minutes)",
+          "per_ip_threshold": "Failures per IP threshold",
+          "distinct_ip_threshold": "Distinct IPs threshold"
+        }
+      }
+    }
+  },
+  "issues": {
+    "ip_ban_disabled": {
+      "title": "Native IP banning disabled",
+      "description": "Enable ip_ban_enabled and login_attempts_threshold under http: in configuration.yaml. Detail: {detail}"
+    },
+    "open_trusted_proxies": {
+      "title": "Overly permissive trusted_proxies",
+      "description": "Restrict trusted_proxies to your reverse proxy IP. Detail: {detail}"
+    },
+    "external_http_unencrypted": {
+      "title": "Unencrypted external URL (HTTP)",
+      "description": "Switch your external URL to HTTPS. Detail: {detail}"
+    },
+    "admin_no_mfa": {
+      "title": "Admin account without MFA",
+      "description": "Enable two-factor authentication on all admin accounts. Detail: {detail}"
+    },
+    "stale_long_lived_tokens": {
+      "title": "Stale long-lived access tokens",
+      "description": "Review and revoke unused long-lived access tokens. Detail: {detail}"
+    },
+    "direct_ha_port_exposed": {
+      "title": "Home Assistant port directly exposed",
+      "description": "Place a reverse proxy + CrowdSec or WireGuard in front of Home Assistant. Detail: {detail}"
+    },
+    "box_remote_access_open": {
+      "title": "Router remote admin access open",
+      "description": "Disable router WAN remote access when using a VPN. Detail: {detail}"
+    },
+    "no_perimeter_barricade": {
+      "title": "No perimeter barricade configured",
+      "description": "Set up WireGuard on your router or a Caddy + CrowdSec VM. Detail: {detail}"
+    }
+  }
+}

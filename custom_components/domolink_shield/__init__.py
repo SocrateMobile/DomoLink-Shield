@@ -1,0 +1,292 @@
+"""DomoLink Shield integration for Home Assistant."""
+from __future__ import annotations
+
+import logging
+import os
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.components import websocket_api
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+
+from .const import (
+    DOMAIN,
+    FRONTEND_URL_PATH,
+    PANEL_FILE_NAME,
+    PANEL_ICON,
+    PANEL_TITLE,
+    PANEL_URL_PATH,
+    PLATFORMS,
+    SERVICE_BAN_IP,
+    SERVICE_LOCKDOWN_NOW,
+    SERVICE_RELEASE_NOW,
+    SERVICE_RUN_AUDIT,
+    VERSION,
+    WS_BAN_IP,
+    WS_GET_SNAPSHOT,
+    WS_LOCKDOWN,
+    WS_RELEASE,
+    WS_RUN_AUDIT,
+)
+from .coordinator import DomoLinkShieldCoordinator
+from .detector import extract_ip_from_message
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def _get_coordinator(hass: HomeAssistant) -> DomoLinkShieldCoordinator | None:
+    for val in hass.data.get(DOMAIN, {}).values():
+        if isinstance(val, DomoLinkShieldCoordinator):
+            return val
+    return None
+
+
+async def _async_register_frontend(hass: HomeAssistant, show_panel: bool = True) -> None:
+    domain_data = hass.data.setdefault(DOMAIN, {})
+    if domain_data.get("frontend_registered"):
+        return
+    frontend_dir = os.path.join(os.path.dirname(__file__), "frontend")
+    if not await hass.async_add_executor_job(os.path.isdir, frontend_dir):
+        return
+    try:
+        from homeassistant.components import frontend
+        from homeassistant.components.http import StaticPathConfig
+
+        if hasattr(hass.http, "async_register_static_paths"):
+            await hass.http.async_register_static_paths(
+                [StaticPathConfig(FRONTEND_URL_PATH, frontend_dir, cache_headers=False)]
+            )
+        if show_panel:
+            frontend.async_register_built_in_panel(
+                hass,
+                component_name="custom",
+                sidebar_title=PANEL_TITLE,
+                sidebar_icon=PANEL_ICON,
+                frontend_url_path=PANEL_URL_PATH,
+                config={
+                    "_panel_custom": {
+                        "name": "domolink-shield-panel",
+                        "embed_iframe": False,
+                        "trust_external": False,
+                        "module_url": f"{FRONTEND_URL_PATH}/{PANEL_FILE_NAME}?v={VERSION}",
+                    }
+                },
+                require_admin=True,
+            )
+        domain_data["frontend_registered"] = True
+    except Exception as err:
+        _LOGGER.debug("Shield frontend registration skipped: %s", err)
+
+
+def _register_websocket_commands(hass: HomeAssistant) -> None:
+    domain_data = hass.data.setdefault(DOMAIN, {})
+    if domain_data.get("ws_registered"):
+        return
+
+    @websocket_api.websocket_command({vol.Required("type"): WS_GET_SNAPSHOT})
+    @websocket_api.require_admin
+    @websocket_api.async_response
+    async def ws_get_snapshot(
+        hass: HomeAssistant,
+        connection: websocket_api.ActiveConnection,
+        msg: dict[str, Any],
+    ) -> None:
+        coord = _get_coordinator(hass)
+        if coord is None:
+            connection.send_error(msg["id"], "not_found", "DomoLink Shield not configured")
+            return
+        connection.send_result(msg["id"], coord.get_admin_snapshot())
+
+    @websocket_api.websocket_command({vol.Required("type"): WS_RUN_AUDIT})
+    @websocket_api.require_admin
+    @websocket_api.async_response
+    async def ws_run_audit(
+        hass: HomeAssistant,
+        connection: websocket_api.ActiveConnection,
+        msg: dict[str, Any],
+    ) -> None:
+        coord = _get_coordinator(hass)
+        if coord is None:
+            connection.send_error(msg["id"], "not_found", "DomoLink Shield not configured")
+            return
+        await coord.async_request_refresh()
+        connection.send_result(msg["id"], coord.get_admin_snapshot())
+
+    @websocket_api.websocket_command(
+        {
+            vol.Required("type"): WS_LOCKDOWN,
+            vol.Optional("reason", default="panel"): str,
+            vol.Optional("duration_min"): vol.Coerce(int),
+        }
+    )
+    @websocket_api.require_admin
+    @websocket_api.async_response
+    async def ws_lockdown(
+        hass: HomeAssistant,
+        connection: websocket_api.ActiveConnection,
+        msg: dict[str, Any],
+    ) -> None:
+        coord = _get_coordinator(hass)
+        if coord is None:
+            connection.send_error(msg["id"], "not_found", "DomoLink Shield not configured")
+            return
+        await coord.async_lockdown(
+            reason=str(msg.get("reason") or "panel"),
+            duration_min=msg.get("duration_min"),
+        )
+        connection.send_result(msg["id"], {"ok": True})
+
+    @websocket_api.websocket_command(
+        {
+            vol.Required("type"): WS_RELEASE,
+            vol.Optional("reason", default="panel"): str,
+        }
+    )
+    @websocket_api.require_admin
+    @websocket_api.async_response
+    async def ws_release(
+        hass: HomeAssistant,
+        connection: websocket_api.ActiveConnection,
+        msg: dict[str, Any],
+    ) -> None:
+        coord = _get_coordinator(hass)
+        if coord is None:
+            connection.send_error(msg["id"], "not_found", "DomoLink Shield not configured")
+            return
+        await coord.async_release(reason=str(msg.get("reason") or "panel"))
+        connection.send_result(msg["id"], {"ok": True})
+
+    @websocket_api.websocket_command(
+        {
+            vol.Required("type"): WS_BAN_IP,
+            vol.Required("ip"): str,
+            vol.Optional("duration", default="4h"): str,
+            vol.Optional("reason", default="manual_panel"): str,
+        }
+    )
+    @websocket_api.require_admin
+    @websocket_api.async_response
+    async def ws_ban_ip(
+        hass: HomeAssistant,
+        connection: websocket_api.ActiveConnection,
+        msg: dict[str, Any],
+    ) -> None:
+        coord = _get_coordinator(hass)
+        if coord is None:
+            connection.send_error(msg["id"], "not_found", "DomoLink Shield not configured")
+            return
+        await coord.crowdsec.async_ban_ip(
+            str(msg["ip"]).strip(),
+            duration=str(msg.get("duration") or "4h"),
+            reason=str(msg.get("reason") or "manual_panel"),
+        )
+        await coord.async_request_refresh()
+        connection.send_result(msg["id"], {"ok": True})
+
+    websocket_api.async_register_command(hass, ws_get_snapshot)
+    websocket_api.async_register_command(hass, ws_run_audit)
+    websocket_api.async_register_command(hass, ws_lockdown)
+    websocket_api.async_register_command(hass, ws_release)
+    websocket_api.async_register_command(hass, ws_ban_ip)
+    domain_data["ws_registered"] = True
+
+
+def _register_services(hass: HomeAssistant) -> None:
+    domain_data = hass.data.setdefault(DOMAIN, {})
+    if domain_data.get("services_registered"):
+        return
+
+    async def handle_run_audit(call: ServiceCall) -> None:
+        coord = _get_coordinator(hass)
+        if coord is not None:
+            await coord.async_request_refresh()
+
+    async def handle_lockdown(call: ServiceCall) -> None:
+        coord = _get_coordinator(hass)
+        if coord is not None:
+            dur = call.data.get("duration_minutes")
+            await coord.async_lockdown(
+                reason=str(call.data.get("reason") or "service"),
+                duration_min=int(dur) if dur is not None else None,
+            )
+
+    async def handle_release(call: ServiceCall) -> None:
+        coord = _get_coordinator(hass)
+        if coord is not None:
+            await coord.async_release(reason=str(call.data.get("reason") or "service"))
+
+    async def handle_ban_ip(call: ServiceCall) -> None:
+        coord = _get_coordinator(hass)
+        ip = str(call.data.get("ip") or "").strip()
+        if coord is not None and ip:
+            await coord.crowdsec.async_ban_ip(
+                ip,
+                duration=str(call.data.get("duration") or "4h"),
+                reason=str(call.data.get("reason") or "service"),
+            )
+            await coord.async_request_refresh()
+
+    hass.services.async_register(DOMAIN, SERVICE_RUN_AUDIT, handle_run_audit)
+    hass.services.async_register(DOMAIN, SERVICE_LOCKDOWN_NOW, handle_lockdown)
+    hass.services.async_register(DOMAIN, SERVICE_RELEASE_NOW, handle_release)
+    hass.services.async_register(DOMAIN, SERVICE_BAN_IP, handle_ban_ip)
+    domain_data["services_registered"] = True
+
+
+async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Set up DomoLink Shield from a ConfigEntry."""
+    hass.data.setdefault(DOMAIN, {})
+    coord = DomoLinkShieldCoordinator(hass, entry)
+    await coord.async_config_entry_first_refresh()
+
+    hass.data[DOMAIN][entry.entry_id] = coord
+    await _async_register_frontend(hass, show_panel=coord.show_sidebar_panel)
+    _register_websocket_commands(hass)
+    _register_services(hass)
+
+    # Listen to persistent_notification signal for http-login failed attempts
+    try:
+        from homeassistant.components.persistent_notification import SIGNAL_PERSISTENT_NOTIFICATIONS_UPDATED
+
+        def _on_pn_update(_update_type: str, notifications: dict[str, Any]) -> None:
+            notif = notifications.get("http-login") if isinstance(notifications, dict) else None
+            if isinstance(notif, dict):
+                ip = extract_ip_from_message(str(notif.get("message") or ""))
+                if ip:
+                    hass.async_create_task(coord.async_handle_login_failure_ip(ip))
+
+        entry.async_on_unload(
+            async_dispatcher_connect(
+                hass, SIGNAL_PERSISTENT_NOTIFICATIONS_UPDATED, _on_pn_update
+            )
+        )
+    except Exception:
+        pass
+
+    # Subscribe to DomoLink-Box shield state events
+    entry.async_on_unload(
+        coord.box_bridge.async_subscribe(
+            lambda payload: (
+                setattr(coord, "fortress_mode", bool(payload.get("locked", False))),
+                coord.async_set_updated_data(coord.get_admin_snapshot()),
+            )
+        )
+    )
+
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unload_ok:
+        hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
+    return unload_ok

@@ -1,0 +1,39 @@
+services:
+  crowdsec:
+    image: crowdsecurity/crowdsec:latest
+    container_name: crowdsec
+    restart: unless-stopped
+    environment:
+      COLLECTIONS: "crowdsecurity/caddy crowdsecurity/http-cve crowdsecurity/base-http-scenarios"
+    volumes:
+      - ./crowdsec/acquis.yaml:/etc/crowdsec/acquis.yaml:ro
+      - crowdsec_db:/var/lib/crowdsec/data
+      - crowdsec_config:/etc/crowdsec
+      - caddy_logs:/var/log/caddy:ro
+    ports:
+      - "192.168.1.50:8080:8080"
+
+  caddy:
+    image: ghcr.io/hslatman/caddy-crowdsec-bouncer:latest
+    container_name: caddy-barricade
+    restart: unless-stopped
+    depends_on:
+      - crowdsec
+    environment:
+      CROWDSEC_API_KEY: "${CROWDSEC_API_KEY:-change_me}"
+      CROWDSEC_LAPI_URL: "http://crowdsec:8080"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+      - caddy_logs:/var/log/caddy
+    ports:
+      - "80:80"
+      - "443:443"
+
+volumes:
+  crowdsec_db:
+  crowdsec_config:
+  caddy_data:
+  caddy_config:
+  caddy_logs:

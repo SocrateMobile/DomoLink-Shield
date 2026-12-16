@@ -1,0 +1,19 @@
+{
+  "domain": "domolink_shield",
+  "name": "DomoLink Shield",
+  "codeowners": [
+    "@SocrateMobile"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http",
+    "persistent_notification"
+  ],
+  "documentation": "https://github.com/SocrateMobile/DomoLink-Shield",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/SocrateMobile/DomoLink-Shield/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

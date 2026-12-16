@@ -1,0 +1,20 @@
+{
+  crowdsec {
+    api_url http://crowdsec:8080
+    api_key {$CROWDSEC_API_KEY}
+  }
+}
+
+enghien.ddns.net {
+  log {
+    output file /var/log/caddy/access.log
+    format json
+  }
+
+  route {
+    crowdsec
+    reverse_proxy http://192.168.1.10:8123 {
+      header_up X-Real-IP {remote_host}
+    }
+  }
+}
