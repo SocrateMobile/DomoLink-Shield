@@ -5,7 +5,7 @@
         "title": "DomoLink Shield — Watchdog Externe",
         "description": "Configurez l'URL externe de Home Assistant et les proxys de confiance.",
         "data": {
-          "external_url": "URL externe HTTPS (ex: https://enghien.ddns.net:6969)",
+          "external_url": "URL externe HTTPS",
           "probe_interval": "Intervalle de sonde (secondes)",
           "trusted_proxy_ips": "IPs proxy de confiance (séparées par des virgules)"
         }
@@ -14,7 +14,7 @@
         "title": "Périmètre & Box (Optionnel)",
         "description": "Connectez votre VM CrowdSec LAPI et/ou DomoLink-Box.",
         "data": {
-          "crowdsec_url": "URL CrowdSec LAPI (ex: http://192.168.1.50:8080)",
+          "crowdsec_url": "URL CrowdSec LAPI",
           "crowdsec_bouncer_key": "Clé API Bouncer CrowdSec",
           "crowdsec_machine_id": "Identifiant Machine CrowdSec (ban auto)",
           "crowdsec_machine_password": "Mot de passe Machine CrowdSec",
