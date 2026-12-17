@@ -53,7 +53,8 @@
           "auto_response": "Automated defense",
           "lockdown_duration_min": "Auto-lockdown duration (minutes)",
           "per_ip_threshold": "Failures per IP threshold",
-          "distinct_ip_threshold": "Distinct IPs threshold"
+          "distinct_ip_threshold": "Distinct IPs threshold",
+          "show_sidebar_panel": "Show panel in sidebar"
         }
       }
     }

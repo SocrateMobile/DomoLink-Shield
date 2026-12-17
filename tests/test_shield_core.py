@@ -10,7 +10,10 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from custom_components.domolink_shield import _register_websocket_commands
+from custom_components.domolink_shield import (
+    _register_websocket_commands,
+    async_sync_sidebar_panel,
+)
 from custom_components.domolink_shield.audit import async_run_ha_audit, compute_score
 from custom_components.domolink_shield.box_bridge import BoxBridge
 from custom_components.domolink_shield.config_flow import (
@@ -21,7 +24,9 @@ from custom_components.domolink_shield.const import (
     CONF_ALLOW_LOCKOUT_RISK,
     CONF_HAS_VPN_FALLBACK,
     CONF_LOCKDOWN_ON_DISTRIBUTED,
+    CONF_SHOW_SIDEBAR_PANEL,
     DOMAIN,
+    PANEL_URL_PATH,
 )
 from custom_components.domolink_shield.crowdsec import CrowdSecClient, CrowdSecError
 from custom_components.domolink_shield.detector import (
@@ -199,3 +204,53 @@ def test_config_flow_options_and_ws_admin() -> None:
     comp = Path(__file__).resolve().parent.parent / "custom_components" / "domolink_shield"
     for jf in ("manifest.json", "strings.json", "translations/en.json", "translations/fr.json"):
         json.loads((comp / jf).read_text(encoding="utf-8"))
+
+
+def test_sidebar_panel_sync_and_options() -> None:
+    frontend_mod = sys.modules["homeassistant.components.frontend"]
+    frontend_mod.async_register_built_in_panel = MagicMock()
+    frontend_mod.async_remove_panel = MagicMock()
+
+    hass = MagicMock()
+    hass.data = {DOMAIN: {}}
+    asyncio.run(async_sync_sidebar_panel(hass, True))
+    frontend_mod.async_register_built_in_panel.assert_called_once()
+    kwargs = frontend_mod.async_register_built_in_panel.call_args.kwargs
+    assert kwargs["update"] is True
+    assert kwargs["require_admin"] is True
+    assert kwargs["frontend_url_path"] == PANEL_URL_PATH
+    assert hass.data[DOMAIN]["panel_registered"] is True
+
+    asyncio.run(async_sync_sidebar_panel(hass, False))
+    frontend_mod.async_remove_panel.assert_called_once_with(hass, PANEL_URL_PATH)
+    assert hass.data[DOMAIN]["panel_registered"] is False
+
+    # Options flow exposes CONF_SHOW_SIDEBAR_PANEL
+    opt = DomoLinkShieldOptionsFlowHandler()
+    opt.hass = MagicMock()
+    opt.config_entry = types.SimpleNamespace(data={}, options={})
+    form_res = asyncio.run(opt.async_step_init(None))
+    schema_keys = {k.schema for k in form_res["data_schema"].schema}
+    assert CONF_SHOW_SIDEBAR_PANEL in schema_keys
+
+
+def test_brand_assets_hassfest_dimensions() -> None:
+    import struct
+
+    brand_dir = (
+        Path(__file__).resolve().parent.parent
+        / "custom_components"
+        / "domolink_shield"
+        / "brand"
+    )
+    expected = {
+        "icon.png": (256, 256),
+        "icon@2x.png": (512, 512),
+        "logo.png": (750, 240),
+        "logo@2x.png": (1500, 480),
+    }
+    for fname, dims in expected.items():
+        data = (brand_dir / fname).read_bytes()
+        assert data[:8] == b"\x89PNG\r\n\x1a\n"
+        w, h = struct.unpack(">II", data[16:24])
+        assert (w, h) == dims

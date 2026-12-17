@@ -17,6 +17,7 @@ from .const import (
     FRONTEND_URL_PATH,
     PANEL_FILE_NAME,
     PANEL_ICON,
+    PANEL_NAME,
     PANEL_TITLE,
     PANEL_URL_PATH,
     PLATFORMS,
@@ -44,41 +45,59 @@ def _get_coordinator(hass: HomeAssistant) -> DomoLinkShieldCoordinator | None:
     return None
 
 
-async def _async_register_frontend(hass: HomeAssistant, show_panel: bool = True) -> None:
+async def async_sync_sidebar_panel(hass: HomeAssistant, show: bool) -> None:
+    """Register or remove the DomoLink Shield sidebar panel dynamically."""
     domain_data = hass.data.setdefault(DOMAIN, {})
-    if domain_data.get("frontend_registered"):
-        return
-    frontend_dir = os.path.join(os.path.dirname(__file__), "frontend")
-    if not await hass.async_add_executor_job(os.path.isdir, frontend_dir):
-        return
     try:
         from homeassistant.components import frontend
+    except ImportError:
+        return
+
+    if show:
+        frontend.async_register_built_in_panel(
+            hass,
+            component_name="custom",
+            sidebar_title=PANEL_TITLE,
+            sidebar_icon=PANEL_ICON,
+            frontend_url_path=PANEL_URL_PATH,
+            config={
+                "_panel_custom": {
+                    "name": PANEL_NAME,
+                    "embed_iframe": False,
+                    "trust_external": False,
+                    "module_url": f"{FRONTEND_URL_PATH}/{PANEL_FILE_NAME}?v={VERSION}",
+                }
+            },
+            require_admin=True,
+            update=True,
+        )
+        domain_data["panel_registered"] = True
+    else:
+        if domain_data.get("panel_registered") and hasattr(frontend, "async_remove_panel"):
+            frontend.async_remove_panel(hass, PANEL_URL_PATH)
+        domain_data["panel_registered"] = False
+
+
+async def _async_register_frontend(hass: HomeAssistant, show_panel: bool = True) -> None:
+    """Register static frontend path once and sync the sidebar panel state."""
+    domain_data = hass.data.setdefault(DOMAIN, {})
+    frontend_dir = os.path.join(os.path.dirname(__file__), "frontend")
+    if not await hass.async_add_executor_job(os.path.isdir, frontend_dir):
+        _LOGGER.warning("DomoLink Shield frontend directory not found: %s", frontend_dir)
+        return
+    try:
         from homeassistant.components.http import StaticPathConfig
 
-        if hasattr(hass.http, "async_register_static_paths"):
-            await hass.http.async_register_static_paths(
-                [StaticPathConfig(FRONTEND_URL_PATH, frontend_dir, cache_headers=False)]
-            )
-        if show_panel:
-            frontend.async_register_built_in_panel(
-                hass,
-                component_name="custom",
-                sidebar_title=PANEL_TITLE,
-                sidebar_icon=PANEL_ICON,
-                frontend_url_path=PANEL_URL_PATH,
-                config={
-                    "_panel_custom": {
-                        "name": "domolink-shield-panel",
-                        "embed_iframe": False,
-                        "trust_external": False,
-                        "module_url": f"{FRONTEND_URL_PATH}/{PANEL_FILE_NAME}?v={VERSION}",
-                    }
-                },
-                require_admin=True,
-            )
-        domain_data["frontend_registered"] = True
+        if not domain_data.get("static_registered"):
+            if hasattr(hass.http, "async_register_static_paths"):
+                await hass.http.async_register_static_paths(
+                    [StaticPathConfig(FRONTEND_URL_PATH, frontend_dir, cache_headers=False)]
+                )
+            domain_data["static_registered"] = True
+
+        await async_sync_sidebar_panel(hass, show_panel)
     except Exception as err:
-        _LOGGER.debug("Shield frontend registration skipped: %s", err)
+        _LOGGER.warning("Shield frontend registration failed: %s", err)
 
 
 def _register_websocket_commands(hass: HomeAssistant) -> None:
@@ -270,15 +289,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     except Exception:
         pass
 
-    # Subscribe to DomoLink-Box shield state events
-    entry.async_on_unload(
-        coord.box_bridge.async_subscribe(
-            lambda payload: (
-                setattr(coord, "fortress_mode", bool(payload.get("locked", False))),
-                coord.async_set_updated_data(coord.get_admin_snapshot()),
-            )
-        )
-    )
+    # Subscribe to DomoLink-Box shield state events (thread-safe onto HA event loop)
+    def _on_box_shield_event(payload: dict[str, Any]) -> None:
+        locked = bool(payload.get("locked", False))
+
+        def _apply() -> None:
+            coord.fortress_mode = locked
+            coord.async_set_updated_data(coord.get_admin_snapshot())
+
+        hass.loop.call_soon_threadsafe(_apply)
+
+    entry.async_on_unload(coord.box_bridge.async_subscribe(_on_box_shield_event))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
@@ -288,5 +309,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
-        hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
+        domain_data = hass.data.get(DOMAIN, {})
+        domain_data.pop(entry.entry_id, None)
+        if not any(isinstance(v, DomoLinkShieldCoordinator) for v in domain_data.values()):
+            await async_sync_sidebar_panel(hass, False)
     return unload_ok

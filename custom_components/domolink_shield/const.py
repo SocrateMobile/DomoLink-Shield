@@ -3,12 +3,13 @@ from __future__ import annotations
 
 DOMAIN = "domolink_shield"
 NAME = "DomoLink Shield"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 PLATFORMS: list[str] = ["sensor", "binary_sensor", "switch", "button"]
 
 FRONTEND_URL_PATH = "/domolink_shield_panel"
 PANEL_URL_PATH = "domolink-shield"
+PANEL_NAME = "domolink-shield-panel"
 PANEL_FILE_NAME = "domolink-shield-panel.js"
 PANEL_TITLE = "DomoLink Shield"
 PANEL_ICON = "mdi:shield-lock"

@@ -53,7 +53,8 @@
           "auto_response": "Réponse automatique",
           "lockdown_duration_min": "Durée verrouillage auto (minutes)",
           "per_ip_threshold": "Seuil échecs par IP",
-          "distinct_ip_threshold": "Seuil IPs distinctes"
+          "distinct_ip_threshold": "Seuil IPs distinctes",
+          "show_sidebar_panel": "Afficher le panneau dans la barre latérale"
         }
       }
     }

@@ -29,11 +29,13 @@ from .const import (
     CONF_LOCKDOWN_ON_DISTRIBUTED,
     CONF_PER_IP_THRESHOLD,
     CONF_PROBE_INTERVAL,
+    CONF_SHOW_SIDEBAR_PANEL,
     CONF_TRUSTED_PROXY_IPS,
     DEFAULT_DISTINCT_IP_THRESHOLD,
     DEFAULT_LOCKDOWN_DURATION_MIN,
     DEFAULT_PER_IP_THRESHOLD,
     DEFAULT_PROBE_INTERVAL,
+    DEFAULT_SHOW_SIDEBAR_PANEL,
     DOMAIN,
     NAME,
 )
@@ -189,6 +191,10 @@ class DomoLinkShieldOptionsFlowHandler(config_entries.OptionsFlow):
                         opts.get(CONF_DISTINCT_IP_THRESHOLD, DEFAULT_DISTINCT_IP_THRESHOLD)
                     ),
                 ): vol.All(vol.Coerce(int), vol.Range(min=2, max=50)),
+                vol.Optional(
+                    CONF_SHOW_SIDEBAR_PANEL,
+                    default=bool(opts.get(CONF_SHOW_SIDEBAR_PANEL, DEFAULT_SHOW_SIDEBAR_PANEL)),
+                ): bool,
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)
