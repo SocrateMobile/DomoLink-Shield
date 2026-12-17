@@ -258,9 +258,43 @@ class DomoLinkShieldCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.under_attack = False
         self.async_set_updated_data(self.get_admin_snapshot())
 
+    def get_settings_snapshot(self) -> dict[str, Any]:
+        """Return merged settings with secrets redacted as boolean flags."""
+        merged = {**(self.entry.data or {}), **(self.entry.options or {})}
+        return {
+            CONF_EXTERNAL_URL: str(merged.get(CONF_EXTERNAL_URL) or ""),
+            CONF_PROBE_INTERVAL: int(merged.get(CONF_PROBE_INTERVAL, DEFAULT_PROBE_INTERVAL)),
+            CONF_TRUSTED_PROXY_IPS: str(merged.get(CONF_TRUSTED_PROXY_IPS) or ""),
+            CONF_CROWDSEC_URL: str(merged.get(CONF_CROWDSEC_URL) or ""),
+            "crowdsec_bouncer_key_set": bool(merged.get(CONF_CROWDSEC_BOUNCER_KEY)),
+            CONF_CROWDSEC_MACHINE_ID: str(merged.get(CONF_CROWDSEC_MACHINE_ID) or ""),
+            "crowdsec_machine_password_set": bool(merged.get(CONF_CROWDSEC_MACHINE_PASSWORD)),
+            CONF_BOX_ENTRY_ID: str(merged.get(CONF_BOX_ENTRY_ID) or ""),
+            CONF_HAS_VPN_FALLBACK: bool(merged.get(CONF_HAS_VPN_FALLBACK, True)),
+            CONF_ALLOW_LOCKOUT_RISK: bool(merged.get(CONF_ALLOW_LOCKOUT_RISK, False)),
+            CONF_AUTO_RESPONSE: bool(merged.get(CONF_AUTO_RESPONSE, True)),
+            CONF_BAN_ON_PERIMETER: bool(merged.get(CONF_BAN_ON_PERIMETER, True)),
+            CONF_LOCKDOWN_ON_DISTRIBUTED: bool(merged.get(CONF_LOCKDOWN_ON_DISTRIBUTED, True)),
+            CONF_FAIL_CLOSED_PERIMETER_DOWN: bool(
+                merged.get(CONF_FAIL_CLOSED_PERIMETER_DOWN, False)
+            ),
+            CONF_LOCKDOWN_DURATION_MIN: int(
+                merged.get(CONF_LOCKDOWN_DURATION_MIN, DEFAULT_LOCKDOWN_DURATION_MIN)
+            ),
+            CONF_PER_IP_THRESHOLD: int(merged.get(CONF_PER_IP_THRESHOLD, DEFAULT_PER_IP_THRESHOLD)),
+            CONF_DISTINCT_IP_THRESHOLD: int(
+                merged.get(CONF_DISTINCT_IP_THRESHOLD, DEFAULT_DISTINCT_IP_THRESHOLD)
+            ),
+            CONF_WINDOW_SECONDS: int(merged.get(CONF_WINDOW_SECONDS, DEFAULT_WINDOW_SECONDS)),
+            CONF_SHOW_SIDEBAR_PANEL: bool(
+                merged.get(CONF_SHOW_SIDEBAR_PANEL, DEFAULT_SHOW_SIDEBAR_PANEL)
+            ),
+        }
+
     def get_admin_snapshot(self) -> dict[str, Any]:
         """Build full admin-only snapshot for the Shield panel."""
         box_ctx = self.box_bridge.get_box_context()
+        finding_keys = {f.key for f in self.findings}
         return {
             "version": VERSION,
             "score": self.score,
@@ -281,9 +315,11 @@ class DomoLinkShieldCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "decisions": [asdict(d) for d in self.crowdsec_decisions[:50]],
             },
             "ha_banned_ips": list(self.ha_banned_ips[:50]),
+            "ha_ip_ban_enabled": "ip_ban_disabled" not in finding_keys,
             "under_attack": self.under_attack,
             "last_attack_reason": self.last_attack_reason,
             "fortress_mode": self.fortress_mode,
             "box_bridge_available": self.box_bridge.available,
             "box_context": box_ctx,
+            "settings": self.get_settings_snapshot(),
         }

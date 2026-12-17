@@ -3,7 +3,7 @@ from __future__ import annotations
 
 DOMAIN = "domolink_shield"
 NAME = "DomoLink Shield"
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 PLATFORMS: list[str] = ["sensor", "binary_sensor", "switch", "button"]
 
@@ -53,6 +53,7 @@ WS_RUN_AUDIT = f"{DOMAIN}/run_audit"
 WS_LOCKDOWN = f"{DOMAIN}/lockdown"
 WS_RELEASE = f"{DOMAIN}/release"
 WS_BAN_IP = f"{DOMAIN}/ban_ip"
+WS_UPDATE_SETTINGS = f"{DOMAIN}/update_settings"
 
 TO_REDACT: set[str] = {
     "crowdsec_bouncer_key",

@@ -13,6 +13,25 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import (
+    CONF_ALLOW_LOCKOUT_RISK,
+    CONF_AUTO_RESPONSE,
+    CONF_BAN_ON_PERIMETER,
+    CONF_BOX_ENTRY_ID,
+    CONF_CROWDSEC_BOUNCER_KEY,
+    CONF_CROWDSEC_MACHINE_ID,
+    CONF_CROWDSEC_MACHINE_PASSWORD,
+    CONF_CROWDSEC_URL,
+    CONF_DISTINCT_IP_THRESHOLD,
+    CONF_EXTERNAL_URL,
+    CONF_FAIL_CLOSED_PERIMETER_DOWN,
+    CONF_HAS_VPN_FALLBACK,
+    CONF_LOCKDOWN_DURATION_MIN,
+    CONF_LOCKDOWN_ON_DISTRIBUTED,
+    CONF_PER_IP_THRESHOLD,
+    CONF_PROBE_INTERVAL,
+    CONF_SHOW_SIDEBAR_PANEL,
+    CONF_TRUSTED_PROXY_IPS,
+    CONF_WINDOW_SECONDS,
     DOMAIN,
     FRONTEND_URL_PATH,
     PANEL_FILE_NAME,
@@ -31,6 +50,7 @@ from .const import (
     WS_LOCKDOWN,
     WS_RELEASE,
     WS_RUN_AUDIT,
+    WS_UPDATE_SETTINGS,
 )
 from .coordinator import DomoLinkShieldCoordinator
 from .detector import extract_ip_from_message
@@ -205,11 +225,73 @@ def _register_websocket_commands(hass: HomeAssistant) -> None:
         await coord.async_request_refresh()
         connection.send_result(msg["id"], {"ok": True})
 
+    @websocket_api.websocket_command(
+        {
+            vol.Required("type"): WS_UPDATE_SETTINGS,
+            vol.Required("settings"): {
+                vol.Optional(CONF_EXTERNAL_URL): str,
+                vol.Optional(CONF_PROBE_INTERVAL): vol.All(
+                    vol.Coerce(int), vol.Range(min=60, max=3600)
+                ),
+                vol.Optional(CONF_TRUSTED_PROXY_IPS): str,
+                vol.Optional(CONF_CROWDSEC_URL): str,
+                vol.Optional(CONF_CROWDSEC_BOUNCER_KEY): str,
+                vol.Optional(CONF_CROWDSEC_MACHINE_ID): str,
+                vol.Optional(CONF_CROWDSEC_MACHINE_PASSWORD): str,
+                vol.Optional(CONF_BOX_ENTRY_ID): str,
+                vol.Optional(CONF_HAS_VPN_FALLBACK): bool,
+                vol.Optional(CONF_ALLOW_LOCKOUT_RISK): bool,
+                vol.Optional(CONF_AUTO_RESPONSE): bool,
+                vol.Optional(CONF_BAN_ON_PERIMETER): bool,
+                vol.Optional(CONF_LOCKDOWN_ON_DISTRIBUTED): bool,
+                vol.Optional(CONF_FAIL_CLOSED_PERIMETER_DOWN): bool,
+                vol.Optional(CONF_LOCKDOWN_DURATION_MIN): vol.All(
+                    vol.Coerce(int), vol.Range(min=0, max=1440)
+                ),
+                vol.Optional(CONF_PER_IP_THRESHOLD): vol.All(
+                    vol.Coerce(int), vol.Range(min=2, max=50)
+                ),
+                vol.Optional(CONF_DISTINCT_IP_THRESHOLD): vol.All(
+                    vol.Coerce(int), vol.Range(min=2, max=50)
+                ),
+                vol.Optional(CONF_WINDOW_SECONDS): vol.All(
+                    vol.Coerce(int), vol.Range(min=30, max=3600)
+                ),
+                vol.Optional(CONF_SHOW_SIDEBAR_PANEL): bool,
+            },
+        }
+    )
+    @websocket_api.require_admin
+    @websocket_api.async_response
+    async def ws_update_settings(
+        hass: HomeAssistant,
+        connection: websocket_api.ActiveConnection,
+        msg: dict[str, Any],
+    ) -> None:
+        coord = _get_coordinator(hass)
+        if coord is None:
+            connection.send_error(msg["id"], "not_found", "DomoLink Shield not configured")
+            return
+        incoming = dict(msg.get("settings") or {})
+        new_opts = dict(coord.entry.options or {})
+        for key, val in incoming.items():
+            if key in (CONF_CROWDSEC_BOUNCER_KEY, CONF_CROWDSEC_MACHINE_PASSWORD):
+                cleaned = str(val).strip()
+                if cleaned:
+                    new_opts[key] = cleaned
+            elif isinstance(val, str):
+                new_opts[key] = val.strip()
+            else:
+                new_opts[key] = val
+        hass.config_entries.async_update_entry(coord.entry, options=new_opts)
+        connection.send_result(msg["id"], coord.get_admin_snapshot())
+
     websocket_api.async_register_command(hass, ws_get_snapshot)
     websocket_api.async_register_command(hass, ws_run_audit)
     websocket_api.async_register_command(hass, ws_lockdown)
     websocket_api.async_register_command(hass, ws_release)
     websocket_api.async_register_command(hass, ws_ban_ip)
+    websocket_api.async_register_command(hass, ws_update_settings)
     domain_data["ws_registered"] = True
 
 

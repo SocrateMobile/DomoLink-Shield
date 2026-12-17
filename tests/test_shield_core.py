@@ -198,7 +198,7 @@ def test_config_flow_options_and_ws_admin() -> None:
     hass = MagicMock()
     hass.data = {DOMAIN: {}}
     _register_websocket_commands(hass)
-    assert len(ws_mod._commands) == 5
+    assert len(ws_mod._commands) == 6
     assert all(getattr(c, "_require_admin", False) is True for c in ws_mod._commands)
 
     comp = Path(__file__).resolve().parent.parent / "custom_components" / "domolink_shield"
@@ -254,3 +254,49 @@ def test_brand_assets_hassfest_dimensions() -> None:
         assert data[:8] == b"\x89PNG\r\n\x1a\n"
         w, h = struct.unpack(">II", data[16:24])
         assert (w, h) == dims
+
+
+def test_ws_update_settings_preserves_secrets() -> None:
+    from custom_components.domolink_shield.coordinator import DomoLinkShieldCoordinator
+
+    ws_mod = sys.modules["homeassistant.components.websocket_api"]
+    ws_mod._commands.clear()
+    hass = MagicMock()
+    hass.data = {DOMAIN: {}}
+    entry = types.SimpleNamespace(
+        entry_id="e1",
+        data={"crowdsec_bouncer_key": "keep-me", "external_url": "https://old.example"},
+        options={"probe_interval": 300},
+    )
+    coord = DomoLinkShieldCoordinator(hass, entry)
+    hass.data[DOMAIN]["e1"] = coord
+    _register_websocket_commands(hass)
+
+    ws_update = ws_mod._commands[-1]
+    conn = MagicMock()
+    asyncio.run(
+        ws_update(
+            hass,
+            conn,
+            {
+                "id": 42,
+                "type": "domolink_shield/update_settings",
+                "settings": {
+                    "external_url": "https://new.example",
+                    "crowdsec_bouncer_key": "",
+                    "probe_interval": 120,
+                    "show_sidebar_panel": False,
+                },
+            },
+        )
+    )
+    hass.config_entries.async_update_entry.assert_called_once()
+    updated_opts = hass.config_entries.async_update_entry.call_args.kwargs["options"]
+    assert updated_opts["external_url"] == "https://new.example"
+    assert updated_opts["probe_interval"] == 120
+    assert updated_opts["show_sidebar_panel"] is False
+    assert "crowdsec_bouncer_key" not in updated_opts
+    conn.send_result.assert_called_once()
+    snap = conn.send_result.call_args.args[1]
+    assert snap["settings"]["crowdsec_bouncer_key_set"] is True
+    assert "keep-me" not in json.dumps(snap)
