@@ -3,7 +3,7 @@ from __future__ import annotations
 
 DOMAIN = "domolink_shield"
 NAME = "DomoLink Shield"
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 
 PLATFORMS: list[str] = ["sensor", "binary_sensor", "switch", "button"]
 
@@ -34,6 +34,7 @@ CONF_DISTINCT_IP_THRESHOLD = "distinct_ip_threshold"
 CONF_WINDOW_SECONDS = "window_seconds"
 CONF_SHOW_SIDEBAR_PANEL = "show_sidebar_panel"
 CONF_TRUSTED_PROXY_IPS = "trusted_proxy_ips"
+CONF_NOTIFY_SERVICE = "notify_service"
 
 DEFAULT_PROBE_INTERVAL = 300
 DEFAULT_LOCKDOWN_DURATION_MIN = 60
@@ -47,12 +48,14 @@ SERVICE_RUN_AUDIT = "run_audit"
 SERVICE_LOCKDOWN_NOW = "lockdown_now"
 SERVICE_RELEASE_NOW = "release_now"
 SERVICE_BAN_IP = "ban_ip"
+SERVICE_UNBAN_IP = "unban_ip"
 
 WS_GET_SNAPSHOT = f"{DOMAIN}/get_snapshot"
 WS_RUN_AUDIT = f"{DOMAIN}/run_audit"
 WS_LOCKDOWN = f"{DOMAIN}/lockdown"
 WS_RELEASE = f"{DOMAIN}/release"
 WS_BAN_IP = f"{DOMAIN}/ban_ip"
+WS_UNBAN_IP = f"{DOMAIN}/unban_ip"
 WS_UPDATE_SETTINGS = f"{DOMAIN}/update_settings"
 
 TO_REDACT: set[str] = {

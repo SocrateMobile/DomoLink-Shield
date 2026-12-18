@@ -27,6 +27,7 @@ from .const import (
     CONF_HAS_VPN_FALLBACK,
     CONF_LOCKDOWN_DURATION_MIN,
     CONF_LOCKDOWN_ON_DISTRIBUTED,
+    CONF_NOTIFY_SERVICE,
     CONF_PER_IP_THRESHOLD,
     CONF_PROBE_INTERVAL,
     CONF_SHOW_SIDEBAR_PANEL,
@@ -44,12 +45,14 @@ from .const import (
     SERVICE_LOCKDOWN_NOW,
     SERVICE_RELEASE_NOW,
     SERVICE_RUN_AUDIT,
+    SERVICE_UNBAN_IP,
     VERSION,
     WS_BAN_IP,
     WS_GET_SNAPSHOT,
     WS_LOCKDOWN,
     WS_RELEASE,
     WS_RUN_AUDIT,
+    WS_UNBAN_IP,
     WS_UPDATE_SETTINGS,
 )
 from .coordinator import DomoLinkShieldCoordinator
@@ -258,6 +261,7 @@ def _register_websocket_commands(hass: HomeAssistant) -> None:
                     vol.Coerce(int), vol.Range(min=30, max=3600)
                 ),
                 vol.Optional(CONF_SHOW_SIDEBAR_PANEL): bool,
+                vol.Optional(CONF_NOTIFY_SERVICE): str,
             },
         }
     )
@@ -286,11 +290,33 @@ def _register_websocket_commands(hass: HomeAssistant) -> None:
         hass.config_entries.async_update_entry(coord.entry, options=new_opts)
         connection.send_result(msg["id"], coord.get_admin_snapshot())
 
+    @websocket_api.websocket_command(
+        {
+            vol.Required("type"): WS_UNBAN_IP,
+            vol.Required("ip"): str,
+        }
+    )
+    @websocket_api.require_admin
+    @websocket_api.async_response
+    async def ws_unban_ip(
+        hass: HomeAssistant,
+        connection: websocket_api.ActiveConnection,
+        msg: dict[str, Any],
+    ) -> None:
+        coord = _get_coordinator(hass)
+        if coord is None:
+            connection.send_error(msg["id"], "not_found", "DomoLink Shield not configured")
+            return
+        await coord.crowdsec.async_unban_ip(str(msg["ip"]).strip())
+        await coord.async_request_refresh()
+        connection.send_result(msg["id"], coord.get_admin_snapshot())
+
     websocket_api.async_register_command(hass, ws_get_snapshot)
     websocket_api.async_register_command(hass, ws_run_audit)
     websocket_api.async_register_command(hass, ws_lockdown)
     websocket_api.async_register_command(hass, ws_release)
     websocket_api.async_register_command(hass, ws_ban_ip)
+    websocket_api.async_register_command(hass, ws_unban_ip)
     websocket_api.async_register_command(hass, ws_update_settings)
     domain_data["ws_registered"] = True
 
@@ -330,10 +356,18 @@ def _register_services(hass: HomeAssistant) -> None:
             )
             await coord.async_request_refresh()
 
+    async def handle_unban_ip(call: ServiceCall) -> None:
+        coord = _get_coordinator(hass)
+        ip = str(call.data.get("ip") or "").strip()
+        if coord is not None and ip:
+            await coord.crowdsec.async_unban_ip(ip)
+            await coord.async_request_refresh()
+
     hass.services.async_register(DOMAIN, SERVICE_RUN_AUDIT, handle_run_audit)
     hass.services.async_register(DOMAIN, SERVICE_LOCKDOWN_NOW, handle_lockdown)
     hass.services.async_register(DOMAIN, SERVICE_RELEASE_NOW, handle_release)
     hass.services.async_register(DOMAIN, SERVICE_BAN_IP, handle_ban_ip)
+    hass.services.async_register(DOMAIN, SERVICE_UNBAN_IP, handle_unban_ip)
     domain_data["services_registered"] = True
 
 
@@ -382,6 +416,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.loop.call_soon_threadsafe(_apply)
 
     entry.async_on_unload(coord.box_bridge.async_subscribe(_on_box_shield_event))
+
+    # Listen to Companion App actionable notification responses
+    def _on_mobile_action(event: Any) -> None:
+        action = str((getattr(event, "data", None) or {}).get("action") or "")
+        if action == "SHIELD_LOCKDOWN":
+            hass.async_create_task(coord.async_lockdown(reason="mobile_push"))
+        elif action.startswith("SHIELD_BAN_"):
+            target_ip = action.removeprefix("SHIELD_BAN_").strip()
+            if target_ip and coord.crowdsec.can_write_bans:
+                hass.async_create_task(coord.crowdsec.async_ban_ip(target_ip, reason="mobile_push"))
+
+    entry.async_on_unload(hass.bus.async_listen("mobile_app_notification_action", _on_mobile_action))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))

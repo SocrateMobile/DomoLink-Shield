@@ -198,7 +198,7 @@ def test_config_flow_options_and_ws_admin() -> None:
     hass = MagicMock()
     hass.data = {DOMAIN: {}}
     _register_websocket_commands(hass)
-    assert len(ws_mod._commands) == 6
+    assert len(ws_mod._commands) == 7
     assert all(getattr(c, "_require_admin", False) is True for c in ws_mod._commands)
 
     comp = Path(__file__).resolve().parent.parent / "custom_components" / "domolink_shield"
@@ -300,3 +300,33 @@ def test_ws_update_settings_preserves_secrets() -> None:
     snap = conn.send_result.call_args.args[1]
     assert snap["settings"]["crowdsec_bouncer_key_set"] is True
     assert "keep-me" not in json.dumps(snap)
+
+
+def test_audit_ha_2026_ui_http_and_tls_ports() -> None:
+    hass = MagicMock()
+    hass.http = types.SimpleNamespace(ip_ban_enabled=None, login_attempts_threshold=None)
+    hass.config = types.SimpleNamespace(external_url="https://example.duckdns.org:6969")
+    hass.config_entries.async_entries = lambda dom: (
+        [types.SimpleNamespace(data={}, options={"ip_ban_enabled": True, "login_attempts_threshold": 5})]
+        if dom == "http"
+        else []
+    )
+    hass.auth.async_get_users = AsyncMock(return_value=[])
+    findings = asyncio.run(
+        async_run_ha_audit(
+            hass,
+            external_url="https://example.duckdns.org:6969",
+            has_crowdsec=True,
+            has_vpn_fallback=True,
+            box_context={"exposed_ports": [22, 443], "remote_access_enabled": False},
+            cert_days_left=10,
+        )
+    )
+    keys = {f.key for f in findings}
+    assert "ip_ban_disabled" not in keys
+    assert "tls_cert_expiring_soon" in keys
+    assert "unexpected_exposed_ports" in keys
+
+    ro = CrowdSecClient(MagicMock(), "http://192.168.1.202:8080", bouncer_key="bk")
+    with pytest.raises(CrowdSecError):
+        asyncio.run(ro.async_unban_ip("203.0.113.1"))

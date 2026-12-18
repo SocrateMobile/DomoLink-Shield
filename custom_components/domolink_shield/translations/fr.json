@@ -91,6 +91,14 @@
     "no_perimeter_barricade": {
       "title": "Aucune barricade périmétrique détectée",
       "description": "Configurez WireGuard sur votre Freebox Ultra ou une VM Caddy + CrowdSec. Détail : {detail}"
+    },
+    "tls_cert_expiring_soon": {
+      "title": "Certificat TLS bientôt expiré",
+      "description": "Votre certificat HTTPS expire dans moins de 14 jours. Vérifiez le renouvellement automatique. Détail : {detail}"
+    },
+    "unexpected_exposed_ports": {
+      "title": "Ports sensibles exposés sur Internet",
+      "description": "Des ports sensibles (SSH/RDP/VNC/8080) sont ouverts sur la box. Fermez ces redirections ou passez par un VPN. Détail : {detail}"
     }
   }
 }

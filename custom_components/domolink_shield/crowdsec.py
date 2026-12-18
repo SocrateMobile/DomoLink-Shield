@@ -176,3 +176,26 @@ class CrowdSecClient:
                         raise CrowdSecError(f"CrowdSec ban failed (HTTP {retry_resp.status})")
             elif resp.status not in (200, 201):
                 raise CrowdSecError(f"CrowdSec ban failed (HTTP {resp.status})")
+
+    async def async_unban_ip(self, ip: str) -> None:
+        """Delete active CrowdSec decisions for an IP via DELETE /v1/decisions."""
+        if not self.can_write_bans:
+            raise CrowdSecError("CrowdSec machine credentials not configured for unban")
+        token = self._jwt or await self._async_login_machine()
+        url = f"{self._base_url}/v1/decisions?ip={ip}"
+        async with self._session.delete(
+            url,
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=aiohttp.ClientTimeout(total=8),
+        ) as resp:
+            if resp.status == 401:
+                token = await self._async_login_machine()
+                async with self._session.delete(
+                    url,
+                    headers={"Authorization": f"Bearer {token}"},
+                    timeout=aiohttp.ClientTimeout(total=8),
+                ) as retry_resp:
+                    if retry_resp.status not in (200, 204):
+                        raise CrowdSecError(f"CrowdSec unban failed (HTTP {retry_resp.status})")
+            elif resp.status not in (200, 204):
+                raise CrowdSecError(f"CrowdSec unban failed (HTTP {resp.status})")

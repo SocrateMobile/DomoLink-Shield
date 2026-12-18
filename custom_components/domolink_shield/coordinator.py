@@ -1,8 +1,9 @@
 """Coordinator for DomoLink Shield."""
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import asdict
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 import logging
 import os
 import time
@@ -31,6 +32,7 @@ from .const import (
     CONF_HAS_VPN_FALLBACK,
     CONF_LOCKDOWN_DURATION_MIN,
     CONF_LOCKDOWN_ON_DISTRIBUTED,
+    CONF_NOTIFY_SERVICE,
     CONF_PER_IP_THRESHOLD,
     CONF_PROBE_INTERVAL,
     CONF_SHOW_SIDEBAR_PANEL,
@@ -97,6 +99,8 @@ class DomoLinkShieldCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.fortress_mode: bool = False
         self.last_lockdown_at: float | None = None
         self.last_attack_reason: str = ""
+        self.attack_history: deque[dict[str, Any]] = deque(maxlen=30)
+        self._last_tls_alert_day: str | None = None
         self._session = session
 
     @property
@@ -165,6 +169,10 @@ class DomoLinkShieldCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if box_ctx is not None:
             self.fortress_mode = bool(box_ctx.get("shield_locked", False))
 
+        self.probe = await async_probe_external(
+            self._session, ext_url, timeout=10.0, box_context=box_ctx
+        )
+
         self.findings = await async_run_ha_audit(
             self.hass,
             external_url=ext_url,
@@ -172,13 +180,19 @@ class DomoLinkShieldCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             has_vpn_fallback=bool(merged.get(CONF_HAS_VPN_FALLBACK, False))
             or bool(box_ctx and box_ctx.get("vpn_wireguard_enabled")),
             box_context=box_ctx,
+            cert_days_left=self.probe.cert_days_left,
         )
         self.score = compute_score(self.findings)
         async_sync_repairs(self.hass, self.findings)
 
-        self.probe = await async_probe_external(
-            self._session, ext_url, timeout=10.0, box_context=box_ctx
-        )
+        if self.probe.cert_days_left is not None and self.probe.cert_days_left <= 14:
+            today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+            if self._last_tls_alert_day != today_str:
+                self._last_tls_alert_day = today_str
+                await self._async_send_push(
+                    "DomoLink Shield : Certificat TLS bientôt expiré",
+                    f"Votre certificat TLS expire dans {self.probe.cert_days_left} jour(s).",
+                )
 
         if self.crowdsec.configured:
             self.perimeter_online = await self.crowdsec.async_health()
@@ -203,6 +217,7 @@ class DomoLinkShieldCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         self.under_attack = True
         self.last_attack_reason = f"{verdict.level} ({verdict.ip})"
+        actions_taken: list[str] = []
         policy = self._get_policy()
         box_ctx = self.box_bridge.get_box_context()
         ctx = ShieldContext(
@@ -213,6 +228,7 @@ class DomoLinkShieldCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             box_bridge_available=self.box_bridge.available,
         )
         for action in decide(verdict, ctx, policy):
+            actions_taken.append(action.kind)
             if action.kind == "notify":
                 await self._async_notify_attack(action.ip or ip, action.reason)
             elif action.kind == "ban_ip" and action.ip:
@@ -225,7 +241,32 @@ class DomoLinkShieldCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 await self.async_lockdown(
                     reason=action.reason, duration_min=action.duration_min
                 )
+        self.attack_history.appendleft(
+            {
+                "ts": datetime.now(timezone.utc).isoformat(),
+                "epoch": time.time(),
+                "ip": verdict.ip,
+                "level": verdict.level,
+                "actions": actions_taken,
+            }
+        )
         self.async_set_updated_data(self.get_admin_snapshot())
+
+    async def _async_send_push(
+        self, title: str, message: str, actions: list[dict[str, str]] | None = None
+    ) -> None:
+        merged = {**(self.entry.data or {}), **(self.entry.options or {})}
+        srv = str(merged.get(CONF_NOTIFY_SERVICE) or "").strip()
+        if not srv or "." not in srv:
+            return
+        domain, service = srv.split(".", 1)
+        data: dict[str, Any] = {"title": title, "message": message}
+        if actions:
+            data["data"] = {"actions": actions}
+        try:
+            await self.hass.services.async_call(domain, service, data)
+        except Exception as err:
+            _LOGGER.debug("Mobile notify call failed (%s): %s", srv, err)
 
     async def _async_notify_attack(self, ip: str, reason: str) -> None:
         try:
@@ -240,6 +281,14 @@ class DomoLinkShieldCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
         except Exception:
             pass
+        await self._async_send_push(
+            "DomoLink Shield : Alerte intrusion",
+            f"Activité suspecte depuis {ip} ({reason}).",
+            actions=[
+                {"action": "SHIELD_LOCKDOWN", "title": "Mode Forteresse"},
+                {"action": f"SHIELD_BAN_{ip}", "title": f"Bannir {ip}"},
+            ],
+        )
 
     async def async_lockdown(
         self, reason: str = "shield", duration_min: int | None = None
@@ -289,12 +338,18 @@ class DomoLinkShieldCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             CONF_SHOW_SIDEBAR_PANEL: bool(
                 merged.get(CONF_SHOW_SIDEBAR_PANEL, DEFAULT_SHOW_SIDEBAR_PANEL)
             ),
+            CONF_NOTIFY_SERVICE: str(merged.get(CONF_NOTIFY_SERVICE) or ""),
         }
 
     def get_admin_snapshot(self) -> dict[str, Any]:
         """Build full admin-only snapshot for the Shield panel."""
         box_ctx = self.box_bridge.get_box_context()
         finding_keys = {f.key for f in self.findings}
+        merged = {**(self.entry.data or {}), **(self.entry.options or {})}
+        cutoff_24h = time.time() - 86400
+        attack_count_24h = sum(
+            1 for item in self.attack_history if float(item.get("epoch") or 0) >= cutoff_24h
+        )
         return {
             "version": VERSION,
             "score": self.score,
@@ -316,6 +371,14 @@ class DomoLinkShieldCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             },
             "ha_banned_ips": list(self.ha_banned_ips[:50]),
             "ha_ip_ban_enabled": "ip_ban_disabled" not in finding_keys,
+            "tls_expiring_soon": bool(
+                self.probe.cert_days_left is not None and self.probe.cert_days_left <= 14
+            ),
+            "exposed_ports": list((box_ctx or {}).get("exposed_ports") or []),
+            "unexpected_ports": "unexpected_exposed_ports" in finding_keys,
+            "notify_configured": bool(str(merged.get(CONF_NOTIFY_SERVICE) or "").strip()),
+            "attack_count_24h": attack_count_24h,
+            "attack_history": list(self.attack_history),
             "under_attack": self.under_attack,
             "last_attack_reason": self.last_attack_reason,
             "fortress_mode": self.fortress_mode,

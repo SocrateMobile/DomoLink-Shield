@@ -47,3 +47,13 @@ ban_ip:
       default: "manual"
       selector:
         text:
+
+unban_ip:
+  name: Débannir une IP sur CrowdSec
+  description: Supprime les bannissements actifs d'une IP sur CrowdSec LAPI.
+  fields:
+    ip:
+      name: Adresse IP
+      required: true
+      selector:
+        text:

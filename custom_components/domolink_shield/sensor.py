@@ -64,6 +64,13 @@ SENSOR_DESCRIPTIONS: tuple[ShieldSensorDescription, ...] = (
         icon="mdi:timer-outline",
         value_fn=lambda d: (d.get("probe") or {}).get("latency_ms"),
     ),
+    ShieldSensorDescription(
+        key="shield_attacks_24h",
+        name="Attaques (24h)",
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:shield-alert-outline",
+        value_fn=lambda d: int(d.get("attack_count_24h") or 0),
+    ),
 )
 
 

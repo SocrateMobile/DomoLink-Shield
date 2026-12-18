@@ -39,6 +39,10 @@
         return `<svg ${common}><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`;
       case "box":
         return `<svg ${common}><rect x="2" y="7" width="20" height="10" rx="2"/><circle cx="7" cy="12" r="1" fill="${color}"/><circle cx="11" cy="12" r="1" fill="${color}"/><path d="M15 12h3"/></svg>`;
+      case "bell":
+        return `<svg ${common}><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`;
+      case "history":
+        return `<svg ${common}><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>`;
       default:
         return "";
     }
@@ -178,6 +182,25 @@
         </div>
 
         <div class="card">
+          <div class="section-title">${_svgIcon("history", "#38bdf8", 18)}<span>Journal des attaques — 24h (${_esc(s.attack_count_24h || 0)})</span></div>
+          <div style="margin-top:10px;display:flex;flex-direction:column;gap:6px;">
+            ${
+              !(s.attack_history && s.attack_history.length)
+                ? '<div class="sub">Aucune tentative suspecte enregistrée récemment.</div>'
+                : s.attack_history
+                    .slice(0, 15)
+                    .map(
+                      (ev) => `<div class="finding-row">
+                        <div><strong>${_esc(ev.ip)}</strong> <span class="sub">(${_esc(ev.level)})</span><div class="sub">${_esc((ev.actions || []).join(", ") || "détecté")}</div></div>
+                        <span class="sub">${_esc(String(ev.ts || "").replace("T", " ").slice(0, 19))}</span>
+                      </div>`
+                    )
+                    .join("")
+            }
+          </div>
+        </div>
+
+        <div class="card">
           <div class="section-title">${_svgIcon("ban", "#f87171", 18)}<span>Bannissements actifs (${haBans.length + decisions.length})</span></div>
           ${
             perim.can_write_bans
@@ -188,8 +211,25 @@
               : ""
           }
           <div class="sub" style="margin-top:10px;line-height:1.6;">
-            HA ip_bans.yaml : ${haBans.length ? _esc(haBans.join(", ")) : "Aucune"}<br/>
-            CrowdSec LAPI : ${decisions.length ? _esc(decisions.map((d) => `${d.value} (${d.scenario})`).join(", ")) : "Aucune"}
+            HA ip_bans.yaml : ${haBans.length ? _esc(haBans.join(", ")) : "Aucune"}
+          </div>
+          <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;">
+            ${
+              decisions.length === 0
+                ? '<div class="sub">CrowdSec LAPI : Aucune décision active</div>'
+                : decisions
+                    .map(
+                      (d) => `<div class="finding-row">
+                        <div><strong>${_esc(d.value)}</strong> <span class="sub">(${_esc(d.scenario)} • ${_esc(d.duration)})</span></div>
+                        ${
+                          perim.can_write_bans
+                            ? `<button class="btn-sm" data-unban-ip="${_esc(d.value)}" ${this._busy ? "disabled" : ""}>Débannir</button>`
+                            : ""
+                        }
+                      </div>`
+                    )
+                    .join("")
+            }
           </div>
         </div>
       `;
@@ -240,6 +280,16 @@
 
           <div class="card">
             <div class="card-head">
+              <div class="section-title">${_svgIcon("bell", "#38bdf8", 18)}<span>Notifications Mobiles Actionnables</span></div>
+              ${_statusBadge(s.notify_configured ? "Actives" : "Non configurées", s.notify_configured ? "online" : "unconfigured")}
+            </div>
+            <div class="form-grid">
+              <label class="field full"><span>Service de notification (ex: notify.mobile_app_iphone)</span><input name="notify_service" type="text" value="${_esc(cfg.notify_service)}" placeholder="notify.mobile_app_..." /></label>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
               <div class="section-title">${_svgIcon("score", "#10b981", 18)}<span>Politique de défense &amp; Seuils</span></div>
               ${_statusBadge(cfg.auto_response ? "Réponse auto active" : "Mode passif", cfg.auto_response ? "online" : "warn")}
             </div>
@@ -285,7 +335,7 @@
               <div class="section-title">${_svgIcon("audit", ipBanOk ? "#10b981" : "#fbbf24", 18)}<span>1. Bannissement IP natif Home Assistant</span></div>
               ${_statusBadge(ipBanOk ? "Actif" : "À configurer", ipBanOk ? "online" : "warn")}
             </div>
-            <p class="sub tuto-p">Activez le blocage automatique des IP après trop d'échecs de connexion dans votre fichier <code>/config/configuration.yaml</code>, puis redémarrez Home Assistant.</p>
+            <p class="sub tuto-p"><strong>HA 2026.8+ / 2026.12 :</strong> activez le bannissement IP dans <strong>Paramètres → Système → Réseau → Serveur HTTP</strong>.<br/>Pour les anciennes versions (<code>configuration.yaml</code>) :</p>
             <div class="code-box"><pre>${_esc(yamlHttp)}</pre><button class="btn-sm" data-copy="${_esc(yamlHttp)}">Copier</button></div>
           </div>
 
@@ -425,6 +475,9 @@
             <div class="status-chip">CrowdSec ${_statusBadge(perim.configured ? (perim.online ? "En ligne" : "Hors ligne") : "Non configuré", perim.configured ? (perim.online ? "online" : "offline") : "unconfigured")}</div>
             <div class="status-chip">DomoLink-Box ${_statusBadge(s.box_bridge_available ? "En ligne" : "Non détecté", s.box_bridge_available ? "online" : "unconfigured")}</div>
             <div class="status-chip">IP Ban HA ${_statusBadge(s.ha_ip_ban_enabled ? "Actif" : "Désactivé", s.ha_ip_ban_enabled ? "online" : "warn")}</div>
+            <div class="status-chip">TLS ${_statusBadge(probe.cert_days_left != null ? (s.tls_expiring_soon ? `Expire (${probe.cert_days_left}j)` : `OK (${probe.cert_days_left}j)`) : "Inconnu", probe.cert_days_left != null ? (s.tls_expiring_soon ? "warn" : "online") : "unconfigured")}</div>
+            <div class="status-chip">Ports WAN ${_statusBadge(s.unexpected_ports ? "Sensibles ouverts" : ((s.exposed_ports || []).length ? `${s.exposed_ports.length} ouvert(s)` : "Fermés"), s.unexpected_ports ? "warn" : "online")}</div>
+            <div class="status-chip">Notifs Mobile ${_statusBadge(s.notify_configured ? "Actives" : "Inactives", s.notify_configured ? "online" : "unconfigured")}</div>
             <div class="status-chip">Forteresse ${_statusBadge(s.fortress_mode ? "Verrouillé" : "Normal", s.fortress_mode ? "offline" : "online")}</div>
           </div>
 
@@ -461,6 +514,12 @@
       });
       sr.querySelectorAll("[data-copy]").forEach((el) => {
         el.onclick = () => this._copyText(el.getAttribute("data-copy") || "");
+      });
+      sr.querySelectorAll("[data-unban-ip]").forEach((el) => {
+        el.onclick = () => {
+          const ip = (el.getAttribute("data-unban-ip") || "").trim();
+          if (ip) this._call({ type: "domolink_shield/unban_ip", ip }, `IP ${ip} débannie sur CrowdSec`);
+        };
       });
 
       const bAudit = sr.getElementById("btn-audit");

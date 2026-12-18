@@ -91,6 +91,14 @@
     "no_perimeter_barricade": {
       "title": "No perimeter barricade configured",
       "description": "Set up WireGuard on your router or a Caddy + CrowdSec VM. Detail: {detail}"
+    },
+    "tls_cert_expiring_soon": {
+      "title": "TLS certificate expiring soon",
+      "description": "Your HTTPS certificate expires in less than 14 days. Verify automatic renewal. Detail: {detail}"
+    },
+    "unexpected_exposed_ports": {
+      "title": "Sensitive WAN ports exposed",
+      "description": "Sensitive ports (SSH/RDP/VNC/8080) are forwarded on your router. Close them or use a VPN. Detail: {detail}"
     }
   }
 }
