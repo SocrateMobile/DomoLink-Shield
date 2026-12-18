@@ -330,3 +330,39 @@ def test_audit_ha_2026_ui_http_and_tls_ports() -> None:
     ro = CrowdSecClient(MagicMock(), "http://192.168.1.202:8080", bouncer_key="bk")
     with pytest.raises(CrowdSecError):
         asyncio.run(ro.async_unban_ip("203.0.113.1"))
+
+
+def test_adguard_client_unconfigured_and_mocked() -> None:
+    from custom_components.domolink_shield.adguard import AdGuardClient
+
+    unconf = AdGuardClient(MagicMock(), "")
+    assert unconf.configured is False
+    st = asyncio.run(unconf.async_get_status())
+    assert st.online is False and st.error == "not_configured"
+
+    class _FakeResp:
+        def __init__(self, status: int, data: dict[str, Any]) -> None:
+            self.status = status
+            self._data = data
+
+        async def json(self) -> dict[str, Any]:
+            return self._data
+
+        async def __aenter__(self) -> _FakeResp:
+            return self
+
+        async def __aexit__(self, *args: Any) -> None:
+            return None
+
+    session = MagicMock()
+    session.get = lambda url, **kw: (
+        _FakeResp(200, {"protection_enabled": True})
+        if url.endswith("/control/status")
+        else _FakeResp(200, {"num_dns_queries": 1000, "num_blocked_filtering": 250})
+    )
+    client = AdGuardClient(session, "http://192.168.1.107", "admin", "secret")
+    assert client.configured is True
+    res = asyncio.run(client.async_get_status())
+    assert res.online is True
+    assert res.protection_enabled is True
+    assert res.blocked_pct == 25.0

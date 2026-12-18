@@ -46,6 +46,16 @@ BINARY_DESCRIPTIONS: tuple[ShieldBinaryDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         is_on_fn=lambda d: bool((d.get("perimeter") or {}).get("online", False)),
     ),
+    ShieldBinaryDescription(
+        key="shield_adguard_online",
+        name="AdGuard DNS en ligne",
+        device_class=BinarySensorDeviceClass.CONNECTIVITY,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        is_on_fn=lambda d: bool(
+            (d.get("adguard") or {}).get("online", False)
+            and (d.get("adguard") or {}).get("protection_enabled", False)
+        ),
+    ),
 )
 
 

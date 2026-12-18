@@ -15,9 +15,13 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
+from .adguard import AdGuardClient, AdGuardStatus
 from .audit import AuditFinding, async_run_ha_audit, compute_score
 from .box_bridge import BoxBridge
 from .const import (
+    CONF_ADGUARD_PASSWORD,
+    CONF_ADGUARD_URL,
+    CONF_ADGUARD_USERNAME,
     CONF_ALLOW_LOCKOUT_RISK,
     CONF_AUTO_RESPONSE,
     CONF_BAN_ON_PERIMETER,
@@ -79,6 +83,12 @@ class DomoLinkShieldCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             machine_password=merged.get(CONF_CROWDSEC_MACHINE_PASSWORD),
         )
         self.box_bridge = BoxBridge(hass, merged.get(CONF_BOX_ENTRY_ID))
+        self.adguard = AdGuardClient(
+            session,
+            base_url=str(merged.get(CONF_ADGUARD_URL) or ""),
+            username=merged.get(CONF_ADGUARD_USERNAME),
+            password=merged.get(CONF_ADGUARD_PASSWORD),
+        )
         trusted_raw = str(merged.get(CONF_TRUSTED_PROXY_IPS) or "")
         trusted_set = {x.strip() for x in trusted_raw.split(",") if x.strip()}
         self.detector = LoginFailureDetector(
@@ -100,6 +110,7 @@ class DomoLinkShieldCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.last_lockdown_at: float | None = None
         self.last_attack_reason: str = ""
         self.attack_history: deque[dict[str, Any]] = deque(maxlen=30)
+        self.adguard_status: AdGuardStatus = AdGuardStatus(False, False, 0, 0, 0.0, error="pending")
         self._last_tls_alert_day: str | None = None
         self._session = session
 
@@ -206,6 +217,10 @@ class DomoLinkShieldCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.crowdsec_decisions = []
 
         self.ha_banned_ips = await self.hass.async_add_executor_job(self._read_ip_bans_yaml)
+        if self.adguard.configured:
+            self.adguard_status = await self.adguard.async_get_status()
+        else:
+            self.adguard_status = AdGuardStatus(False, False, 0, 0, 0.0, error="not_configured")
         return self.get_admin_snapshot()
 
     async def async_handle_login_failure_ip(self, ip: str) -> None:
@@ -339,6 +354,9 @@ class DomoLinkShieldCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 merged.get(CONF_SHOW_SIDEBAR_PANEL, DEFAULT_SHOW_SIDEBAR_PANEL)
             ),
             CONF_NOTIFY_SERVICE: str(merged.get(CONF_NOTIFY_SERVICE) or ""),
+            CONF_ADGUARD_URL: str(merged.get(CONF_ADGUARD_URL) or ""),
+            CONF_ADGUARD_USERNAME: str(merged.get(CONF_ADGUARD_USERNAME) or ""),
+            "adguard_password_set": bool(merged.get(CONF_ADGUARD_PASSWORD)),
         }
 
     def get_admin_snapshot(self) -> dict[str, Any]:
@@ -384,5 +402,14 @@ class DomoLinkShieldCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "fortress_mode": self.fortress_mode,
             "box_bridge_available": self.box_bridge.available,
             "box_context": box_ctx,
+            "adguard": {
+                "configured": self.adguard.configured,
+                "online": self.adguard_status.online,
+                "protection_enabled": self.adguard_status.protection_enabled,
+                "dns_queries": self.adguard_status.dns_queries,
+                "blocked_filtering": self.adguard_status.blocked_filtering,
+                "blocked_pct": self.adguard_status.blocked_pct,
+                "error": self.adguard_status.error,
+            },
             "settings": self.get_settings_snapshot(),
         }

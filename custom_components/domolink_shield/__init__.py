@@ -13,6 +13,9 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import (
+    CONF_ADGUARD_PASSWORD,
+    CONF_ADGUARD_URL,
+    CONF_ADGUARD_USERNAME,
     CONF_ALLOW_LOCKOUT_RISK,
     CONF_AUTO_RESPONSE,
     CONF_BAN_ON_PERIMETER,
@@ -262,6 +265,9 @@ def _register_websocket_commands(hass: HomeAssistant) -> None:
                 ),
                 vol.Optional(CONF_SHOW_SIDEBAR_PANEL): bool,
                 vol.Optional(CONF_NOTIFY_SERVICE): str,
+                vol.Optional(CONF_ADGUARD_URL): str,
+                vol.Optional(CONF_ADGUARD_USERNAME): str,
+                vol.Optional(CONF_ADGUARD_PASSWORD): str,
             },
         }
     )
@@ -279,7 +285,11 @@ def _register_websocket_commands(hass: HomeAssistant) -> None:
         incoming = dict(msg.get("settings") or {})
         new_opts = dict(coord.entry.options or {})
         for key, val in incoming.items():
-            if key in (CONF_CROWDSEC_BOUNCER_KEY, CONF_CROWDSEC_MACHINE_PASSWORD):
+            if key in (
+                CONF_CROWDSEC_BOUNCER_KEY,
+                CONF_CROWDSEC_MACHINE_PASSWORD,
+                CONF_ADGUARD_PASSWORD,
+            ):
                 cleaned = str(val).strip()
                 if cleaned:
                     new_opts[key] = cleaned

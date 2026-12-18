@@ -71,6 +71,14 @@ SENSOR_DESCRIPTIONS: tuple[ShieldSensorDescription, ...] = (
         icon="mdi:shield-alert-outline",
         value_fn=lambda d: int(d.get("attack_count_24h") or 0),
     ),
+    ShieldSensorDescription(
+        key="shield_adguard_blocked_pct",
+        name="AdGuard DNS bloqués",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        icon="mdi:dns",
+        value_fn=lambda d: (d.get("adguard") or {}).get("blocked_pct"),
+    ),
 )
 
 

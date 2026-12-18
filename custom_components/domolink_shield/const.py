@@ -3,7 +3,7 @@ from __future__ import annotations
 
 DOMAIN = "domolink_shield"
 NAME = "DomoLink Shield"
-VERSION = "0.4.1"
+VERSION = "0.5.0"
 
 PLATFORMS: list[str] = ["sensor", "binary_sensor", "switch", "button"]
 
@@ -35,6 +35,9 @@ CONF_WINDOW_SECONDS = "window_seconds"
 CONF_SHOW_SIDEBAR_PANEL = "show_sidebar_panel"
 CONF_TRUSTED_PROXY_IPS = "trusted_proxy_ips"
 CONF_NOTIFY_SERVICE = "notify_service"
+CONF_ADGUARD_URL = "adguard_url"
+CONF_ADGUARD_USERNAME = "adguard_username"
+CONF_ADGUARD_PASSWORD = "adguard_password"
 
 DEFAULT_PROBE_INTERVAL = 300
 DEFAULT_LOCKDOWN_DURATION_MIN = 60
@@ -61,6 +64,7 @@ WS_UPDATE_SETTINGS = f"{DOMAIN}/update_settings"
 TO_REDACT: set[str] = {
     "crowdsec_bouncer_key",
     "crowdsec_machine_password",
+    "adguard_password",
     "password",
     "token",
     "ip",

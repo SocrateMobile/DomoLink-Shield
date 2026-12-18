@@ -43,6 +43,8 @@
         return `<svg ${common}><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`;
       case "history":
         return `<svg ${common}><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>`;
+      case "dns":
+        return `<svg ${common}><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/></svg>`;
       default:
         return "";
     }
@@ -126,6 +128,7 @@
     _renderOverview(s) {
       const probe = s.probe || {};
       const perim = s.perimeter || {};
+      const ag = s.adguard || {};
       const findings = Array.isArray(s.findings) ? s.findings : [];
       const decisions = Array.isArray(perim.decisions) ? perim.decisions : [];
       const haBans = Array.isArray(s.ha_banned_ips) ? s.ha_banned_ips : [];
@@ -157,6 +160,11 @@
             <div class="card-head"><span class="sub">Pont DomoLink-Box</span>${_statusBadge(s.box_bridge_available ? "En ligne" : "Hors ligne", s.box_bridge_available ? "online" : "unconfigured")}</div>
             <div class="kpi" style="color:${fortressColor};">${s.fortress_mode ? "Verrouillé" : "Normal"}</div>
             <div class="sub">${s.box_bridge_available ? "Pont DomoLink-Box connecté" : "DomoLink-Box non détecté"}</div>
+          </div>
+          <div class="card">
+            <div class="card-head"><span class="sub">AdGuard Home DNS</span>${_statusBadge(ag.configured ? (ag.online ? (ag.protection_enabled ? "En ligne" : "Protection coupée") : "Hors ligne") : "Non configuré", ag.configured ? (ag.online ? (ag.protection_enabled ? "online" : "warn") : "offline") : "unconfigured")}</div>
+            <div class="kpi" style="color:${ag.configured ? (ag.online ? "#10b981" : "#f87171") : "#8b949e"};">${ag.configured ? (ag.online ? `${_esc(ag.blocked_pct ?? 0)}% bloqués` : "Hors ligne") : "Non configuré"}</div>
+            <div class="sub">${ag.online ? `${_esc(ag.blocked_filtering || 0)} / ${_esc(ag.dns_queries || 0)} requêtes` : _esc(ag.error || "Renseignez l'URL dans Paramètres")}</div>
           </div>
         </div>
 
@@ -239,6 +247,7 @@
       const cfg = s.settings || {};
       const probe = s.probe || {};
       const perim = s.perimeter || {};
+      const ag = s.adguard || {};
       const hasExtUrl = Boolean(cfg.external_url);
 
       return `
@@ -275,6 +284,18 @@
             </div>
             <div class="form-grid">
               <label class="field full"><span>Entry ID DomoLink-Box (vide = détection automatique)</span><input name="box_entry_id" type="text" value="${_esc(cfg.box_entry_id)}" placeholder="Laisser vide pour auto" /></label>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div class="section-title">${_svgIcon("dns", "#38bdf8", 18)}<span>Supervision AdGuard Home</span></div>
+              ${_statusBadge(ag.configured ? (ag.online ? (ag.protection_enabled ? "En ligne" : "Protection coupée") : "Hors ligne") : "Non configuré", ag.configured ? (ag.online ? (ag.protection_enabled ? "online" : "warn") : "offline") : "unconfigured")}
+            </div>
+            <div class="form-grid">
+              <label class="field full"><span>URL AdGuard Home (ex: http://192.168.1.107:80)</span><input name="adguard_url" type="text" value="${_esc(cfg.adguard_url)}" placeholder="http://192.168.1.x" /></label>
+              <label class="field"><span>Utilisateur AdGuard (optionnel)</span><input name="adguard_username" type="text" value="${_esc(cfg.adguard_username)}" placeholder="admin" /></label>
+              <label class="field"><span>Mot de passe AdGuard ${cfg.adguard_password_set ? "(configuré)" : ""}</span><input name="adguard_password" type="password" value="" placeholder="${cfg.adguard_password_set ? "•••••••• (laisser vide pour conserver)" : "Mot de passe"}" /></label>
             </div>
           </div>
 
@@ -395,6 +416,7 @@
 
       const probe = s.probe || {};
       const perim = s.perimeter || {};
+      const ag = s.adguard || {};
 
       let bodyHtml = "";
       if (this._tab === "settings") bodyHtml = this._renderSettings(s);
@@ -473,6 +495,7 @@
           <div class="status-strip">
             <div class="status-chip">Watchdog ${_statusBadge(probe.reachable ? "En ligne" : "Hors ligne", probe.reachable ? "online" : "offline")}</div>
             <div class="status-chip">CrowdSec ${_statusBadge(perim.configured ? (perim.online ? "En ligne" : "Hors ligne") : "Non configuré", perim.configured ? (perim.online ? "online" : "offline") : "unconfigured")}</div>
+            <div class="status-chip">AdGuard ${_statusBadge(ag.configured ? (ag.online ? (ag.protection_enabled ? `En ligne (${ag.blocked_pct ?? 0}%)` : "Coupé") : "Hors ligne") : "Non configuré", ag.configured ? (ag.online ? (ag.protection_enabled ? "online" : "warn") : "offline") : "unconfigured")}</div>
             <div class="status-chip">DomoLink-Box ${_statusBadge(s.box_bridge_available ? "En ligne" : "Non détecté", s.box_bridge_available ? "online" : "unconfigured")}</div>
             <div class="status-chip">IP Ban HA ${_statusBadge(s.ha_ip_ban_enabled ? "Actif" : "Désactivé", s.ha_ip_ban_enabled ? "online" : "warn")}</div>
             <div class="status-chip">TLS ${_statusBadge(probe.cert_days_left != null ? (s.tls_expiring_soon ? `Expire (${probe.cert_days_left}j)` : `OK (${probe.cert_days_left}j)`) : "Inconnu", probe.cert_days_left != null ? (s.tls_expiring_soon ? "warn" : "online") : "unconfigured")}</div>
