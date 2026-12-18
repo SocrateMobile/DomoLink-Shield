@@ -70,7 +70,7 @@
     set hass(hass) {
       this._hass = hass;
       const now = Date.now();
-      if (hass && hass.callWS && now - this._lastFetch > 15000) {
+      if (hass && hass.callWS && (!this._snap || (this._tab !== "settings" && now - this._lastFetch > 15000))) {
         this._lastFetch = now;
         this._refresh();
       }
