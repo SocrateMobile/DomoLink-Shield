@@ -182,9 +182,11 @@ class CrowdSecClient:
         if not self.can_write_bans:
             raise CrowdSecError("CrowdSec machine credentials not configured for unban")
         token = self._jwt or await self._async_login_machine()
-        url = f"{self._base_url}/v1/decisions?ip={ip}"
+        url = f"{self._base_url}/v1/decisions"
+        params = {"ip": ip}
         async with self._session.delete(
             url,
+            params=params,
             headers={"Authorization": f"Bearer {token}"},
             timeout=aiohttp.ClientTimeout(total=8),
         ) as resp:
@@ -192,6 +194,7 @@ class CrowdSecClient:
                 token = await self._async_login_machine()
                 async with self._session.delete(
                     url,
+                    params=params,
                     headers={"Authorization": f"Bearer {token}"},
                     timeout=aiohttp.ClientTimeout(total=8),
                 ) as retry_resp:

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 DOMAIN = "domolink_shield"
 NAME = "DomoLink Shield"
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 
 PLATFORMS: list[str] = ["sensor", "binary_sensor", "switch", "button"]
 
@@ -69,4 +69,14 @@ TO_REDACT: set[str] = {
     "token",
     "ip",
     "banned_ips",
+    "ha_banned_ips",
+    "value",
+    "external_url",
+    "crowdsec_url",
+    "adguard_url",
+    "trusted_proxy_ips",
+    "crowdsec_machine_id",
+    "adguard_username",
+    "box_entry_id",
+    "notify_service",
 }
