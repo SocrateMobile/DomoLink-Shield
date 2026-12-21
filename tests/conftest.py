@@ -84,6 +84,12 @@ def _install_ha_stubs() -> None:
     disp_mod.async_dispatcher_connect = lambda *a, **kw: (lambda: None)
     sys.modules["homeassistant.helpers.dispatcher"] = disp_mod
 
+    svc_mod = types.ModuleType("homeassistant.helpers.service")
+    svc_mod.async_register_admin_service = lambda hass, domain, service, handler, schema=None, **kw: (
+        hass.services.async_register(domain, service, handler, schema=schema)
+    )
+    sys.modules["homeassistant.helpers.service"] = svc_mod
+
     sel_mod = types.ModuleType("homeassistant.helpers.selector")
 
     class TextSelectorType:

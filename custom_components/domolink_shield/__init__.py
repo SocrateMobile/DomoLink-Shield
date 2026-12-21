@@ -1,6 +1,7 @@
 """DomoLink Shield integration for Home Assistant."""
 from __future__ import annotations
 
+import ipaddress
 import logging
 import os
 from typing import Any
@@ -11,6 +12,7 @@ from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.service import async_register_admin_service
 
 from .const import (
     CONF_ADGUARD_PASSWORD,
@@ -373,11 +375,44 @@ def _register_services(hass: HomeAssistant) -> None:
             await coord.crowdsec.async_unban_ip(ip)
             await coord.async_request_refresh()
 
-    hass.services.async_register(DOMAIN, SERVICE_RUN_AUDIT, handle_run_audit)
-    hass.services.async_register(DOMAIN, SERVICE_LOCKDOWN_NOW, handle_lockdown)
-    hass.services.async_register(DOMAIN, SERVICE_RELEASE_NOW, handle_release)
-    hass.services.async_register(DOMAIN, SERVICE_BAN_IP, handle_ban_ip)
-    hass.services.async_register(DOMAIN, SERVICE_UNBAN_IP, handle_unban_ip)
+    def _validate_ip_address(value: Any) -> str:
+        text = str(value or "").strip()
+        if not text:
+            raise vol.Invalid("IP address is required")
+        try:
+            return str(ipaddress.ip_address(text))
+        except ValueError as err:
+            raise vol.Invalid(f"Invalid IP address: {text}") from err
+
+    schema_lockdown = vol.Schema(
+        {
+            vol.Optional("reason", default="service"): vol.All(str, vol.Length(max=200)),
+            vol.Optional("duration_minutes"): vol.All(vol.Coerce(int), vol.Range(min=1, max=1440)),
+        }
+    )
+    schema_release = vol.Schema(
+        {
+            vol.Optional("reason", default="service"): vol.All(str, vol.Length(max=200)),
+        }
+    )
+    schema_ban_ip = vol.Schema(
+        {
+            vol.Required("ip"): _validate_ip_address,
+            vol.Optional("duration", default="4h"): vol.All(str, vol.Length(min=1, max=32)),
+            vol.Optional("reason", default="service"): vol.All(str, vol.Length(max=200)),
+        }
+    )
+    schema_unban_ip = vol.Schema(
+        {
+            vol.Required("ip"): _validate_ip_address,
+        }
+    )
+
+    async_register_admin_service(hass, DOMAIN, SERVICE_RUN_AUDIT, handle_run_audit)
+    async_register_admin_service(hass, DOMAIN, SERVICE_LOCKDOWN_NOW, handle_lockdown, schema=schema_lockdown)
+    async_register_admin_service(hass, DOMAIN, SERVICE_RELEASE_NOW, handle_release, schema=schema_release)
+    async_register_admin_service(hass, DOMAIN, SERVICE_BAN_IP, handle_ban_ip, schema=schema_ban_ip)
+    async_register_admin_service(hass, DOMAIN, SERVICE_UNBAN_IP, handle_unban_ip, schema=schema_unban_ip)
     domain_data["services_registered"] = True
 
 
